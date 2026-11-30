@@ -4003,6 +4003,8 @@ def _retract_meal_signup(
         [actor_family_member, submitted_family_member],
         camp=actor.camp,
     )
+    if not feature_enabled(locked_camp, "meals"):
+        return False
     if set(locked_participants) != expected_participant_ids or set(locked_family_members) != expected_family_member_ids:
         return False
     actor = locked_participants[actor.pk]
@@ -4719,6 +4721,8 @@ def kiosk_home(request, kiosk_mode="private"):
                                     camp=participant.camp,
                                 )
                             )
+                            if feature_id and (denied := _feature_denied(locked_camp, feature_id)):
+                                return denied
                             if (
                                 set(locked_participants) != expected_participant_ids
                                 or set(locked_family_members) != expected_family_member_ids
@@ -4909,6 +4913,8 @@ def kiosk_home(request, kiosk_mode="private"):
                         dependency_family_members,
                         camp=participant.camp,
                     )
+                    if feature_id and (denied := _feature_denied(locked_camp, feature_id)):
+                        return denied
                     if (
                         set(locked_participants) != expected_participant_ids
                         or set(locked_family_members) != expected_family_member_ids
@@ -4948,6 +4954,9 @@ def kiosk_home(request, kiosk_mode="private"):
                     ):
                         messages.error(request, "Diese Buchung kann nicht mehr storniert werden.")
                     else:
+                        locked_feature_id = "drinks" if charge.kind == Charge.Kind.DRINK else "meals"
+                        if denied := _feature_denied(locked_camp, locked_feature_id):
+                            return denied
                         booking_link = None
                         if charge.participant_id != locked_actor.pk:
                             booking_link = _lock_accepted_booking_links(
@@ -5081,6 +5090,8 @@ def kiosk_home(request, kiosk_mode="private"):
                                 camp=participant.camp,
                             )
                         )
+                        if denied := _feature_denied(_locked_camp, "meals"):
+                            return denied
                         locked_override_states, locked_sent_order_dates = preload_meal_booking_state_inputs(
                             _locked_camp,
                             meal_dates,

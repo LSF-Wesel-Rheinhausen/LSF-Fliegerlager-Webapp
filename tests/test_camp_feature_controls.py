@@ -1,3 +1,4 @@
+import re
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -6,8 +7,10 @@ import pytest
 from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from billing import views as billing_views
 from billing.feature_controls import FEATURE_LABELS, feature_enabled
 from billing.forms import CampForm
 from billing.models import (
@@ -301,6 +304,70 @@ def test_render_then_disable_hides_user_actions_but_keeps_read_history_and_denie
 
 
 @pytest.mark.django_db
+def test_quick_booking_rechecks_feature_after_camp_authorization_lock(kiosk_client, monkeypatch):
+    camp = CampFactory()
+    participant = ParticipantFactory(camp=camp)
+    _authenticate(kiosk_client, participant)
+    rule = PriceRule.objects.create(camp=camp, kind=PriceRule.Kind.DRINK, name="Wasser", unit_price="1.00")
+    token_response = kiosk_client.get(reverse("kiosk-home"))
+    booking_token = re.search(rb'name="quick-booking-token" value="([^\"]+)"', token_response.content).group(1).decode()
+    target_token = token_response.context["default_booking_target_token"]
+    real_lock = billing_views._lock_booking_authorization_dependencies
+    lock_calls = []
+
+    def disable_after_lock(*args, **kwargs):
+        result = real_lock(*args, **kwargs)
+        lock_calls.append(result[0].pk)
+        CampFeatureOverride.objects.update_or_create(camp=result[0], feature_id="drinks", defaults={"enabled": False})
+        return result
+
+    monkeypatch.setattr(billing_views, "_lock_booking_authorization_dependencies", disable_after_lock)
+    payload = {
+        "action": "quick",
+        "quick-price_rule": rule.pk,
+        "quick-quantity": 1,
+        "quick-booking-token": booking_token,
+        "quick-targets-submitted": "1",
+        "quick-target": target_token,
+    }
+    response = kiosk_client.post(reverse("kiosk-home"), payload)
+
+    assert response.status_code == 403
+    assert lock_calls == [camp.pk]
+    assert not Charge.objects.filter(participant=participant, kind=Charge.Kind.DRINK).exists()
+
+
+@pytest.mark.django_db
+def test_quick_cancel_rechecks_feature_for_locked_charge_kind(kiosk_client, monkeypatch):
+    camp = CampFactory()
+    participant = ParticipantFactory(camp=camp)
+    _authenticate(kiosk_client, participant)
+    charge = Charge.objects.create(
+        participant=participant,
+        kiosk_booked_by=participant,
+        kind=Charge.Kind.DRINK,
+        description="Wasser",
+        quantity=1,
+        unit_price="1.00",
+    )
+    CampFeatureOverride.objects.create(camp=camp, feature_id="meals", enabled=False)
+    real_lock = billing_views._lock_booking_authorization_dependencies
+
+    def change_charge_kind_after_lock(*args, **kwargs):
+        result = real_lock(*args, **kwargs)
+        Charge.objects.filter(pk=charge.pk).update(kind=Charge.Kind.FOOD)
+        return result
+
+    monkeypatch.setattr(billing_views, "_lock_booking_authorization_dependencies", change_charge_kind_after_lock)
+    response = kiosk_client.post(reverse("kiosk-home"), {"action": "quick_cancel", "charge_id": charge.pk})
+
+    charge.refresh_from_db()
+    assert response.status_code == 403
+    assert charge.kind == Charge.Kind.FOOD
+    assert charge.deleted_at is None
+
+
+@pytest.mark.django_db
 def test_family_toggle_blocks_changes_but_preserves_family_profile_reads(kiosk_client):
     camp = CampFactory()
     participant = ParticipantFactory(camp=camp)
@@ -391,6 +458,19 @@ def test_migration_attributes_participant_pushes_and_fails_unattributed_optional
         auth="auth-key",
         categories=["shifts"],
     )
+    family_member = ParticipantFamilyMember.objects.create(
+        guardian=participant,
+        first_name="Begleitung",
+        last_name="Muster",
+        role=ParticipantFamilyMember.Role.COMPANION,
+    )
+    family_subscription = PushSubscription.objects.create(
+        family_member=family_member,
+        endpoint="https://push.example.test/migration-family",
+        p256dh="public-key",
+        auth="auth-key",
+        categories=["shifts"],
+    )
     participant_message = PushMessage.objects.create(
         subscription=participant_subscription,
         category="shifts",
@@ -398,6 +478,14 @@ def test_migration_attributes_participant_pushes_and_fails_unattributed_optional
         body="Erinnerung",
         target_url="/kiosk/shifts/",
         dedupe_key="legacy-participant",
+    )
+    family_message = PushMessage.objects.create(
+        subscription=family_subscription,
+        category="shifts",
+        title="Dienst",
+        body="Erinnerung",
+        target_url="/kiosk/shifts/",
+        dedupe_key="legacy-family",
     )
     user = UserFactory()
     admin_subscription = PushSubscription.objects.create(
@@ -416,15 +504,22 @@ def test_migration_attributes_participant_pushes_and_fails_unattributed_optional
         dedupe_key="legacy-unattributed",
     )
 
-    attribute_queued_participant_messages(apps, SimpleNamespace(connection=connection))
+    with CaptureQueriesContext(connection) as queries:
+        attribute_queued_participant_messages(apps, SimpleNamespace(connection=connection))
 
     participant_message.refresh_from_db()
+    family_message.refresh_from_db()
     unattributed_message.refresh_from_db()
     assert participant_message.camp_id == camp.pk
     assert participant_message.feature_id == "shifts"
     assert participant_message.status == PushMessage.Status.PENDING
+    assert family_message.camp_id == camp.pk
+    assert family_message.feature_id == "shifts"
+    assert family_message.status == PushMessage.Status.PENDING
     assert unattributed_message.status == PushMessage.Status.FAILED
     assert unattributed_message.last_error_code == "feature_unattributed"
+    selects = [query["sql"] for query in queries if query["sql"].lstrip().upper().startswith("SELECT")]
+    assert len(selects) == 3  # one joined message scan and one camp existence check per attributed message
 
 
 @pytest.mark.django_db

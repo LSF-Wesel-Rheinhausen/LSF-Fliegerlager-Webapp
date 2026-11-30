@@ -164,7 +164,6 @@ test("Admin meal overview locks a dynamic dinner day without breakfast controls"
 test.describe("Admin meal overview with populated mobile details", () => {
   test.describe.configure({ mode: "serial" });
 
-  const campName = "E2E Meal Overview Long Names";
   const longName = "Alexandra MitEinemSehrLangenNachnamenFuerOverflow";
   let campPath;
 
@@ -191,6 +190,7 @@ test.describe("Admin meal overview with populated mobile details", () => {
     trackPageIssues(page);
 
     await setupFirstAdmin(page);
+    const campName = `E2E Meal Overview Long Names ${Date.now()}`;
     await createMealScenario(page, campName);
     campPath = new URL(page.url()).pathname;
     const campId = campPath.match(/\/camps\/(\d+)\//)[1];

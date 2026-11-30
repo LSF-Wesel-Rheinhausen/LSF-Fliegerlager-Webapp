@@ -463,6 +463,9 @@ class CampForm(forms.ModelForm):
         )
         if commit:
             with transaction.atomic():
+                if self.instance.pk:
+                    locked_instance = Camp.objects.select_for_update().get(pk=self.instance.pk)
+                    self._previous_feature_values = feature_states(locked_instance)
                 return super().save(commit=True)
         return super().save(commit=False)
 

@@ -44,6 +44,7 @@ test("camp feature switch persists and gates private and central kiosk routes", 
   await page.getByLabel(/^Ende:?$/).fill(dateValue(end));
   await page.getByLabel(/^Aktiv:?$/).check();
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page).toHaveURL(/\/camps\/\d+\/$/);
   const match = page.url().match(/\/camps\/(\d+)\//);
   expect(match).not.toBeNull();
   const campId = match[1];
@@ -141,6 +142,7 @@ test("camp feature switch persists and gates private and central kiosk routes", 
       ]) {
         await kiosk.setViewportSize(viewport);
         await kiosk.goto(mode.home);
+        await expect(kiosk).toHaveURL(new RegExp(`${mode.home.replaceAll("/", "\\/")}$`));
         await expect(kiosk.locator(`a[href="${mode.shifts}"]`).first()).toBeAttached();
       }
       const restored = await kiosk.goto(mode.shifts);

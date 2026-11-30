@@ -17,7 +17,11 @@ def attribute_queued_participant_messages(apps, schema_editor):
     PushMessage = apps.get_model("billing", "PushMessage")
     Camp = apps.get_model("billing", "Camp")
     database = schema_editor.connection.alias
-    for message in PushMessage.objects.using(database).filter(category__in=PARTICIPANT_FEATURES):
+    for message in (
+        PushMessage.objects.using(database)
+        .select_related("subscription__participant", "subscription__family_member__guardian")
+        .filter(category__in=PARTICIPANT_FEATURES)
+    ):
         camp_id = None
         if message.category == "announcement":
             parts = message.dedupe_key.split(":")
