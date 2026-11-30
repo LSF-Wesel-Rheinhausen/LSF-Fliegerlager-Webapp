@@ -152,6 +152,74 @@ def test_companion_identity_does_not_inherit_guardian_subsidy_display(kiosk_clie
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("is_companion", "actual_nights", "role", "duration"),
+    [
+        (False, 5, PriceRule.CampFlatRole.PARTICIPANT, PriceRule.CampFlatDuration.ONE_WEEK),
+        (False, 9, PriceRule.CampFlatRole.PARTICIPANT, PriceRule.CampFlatDuration.TWO_WEEKS),
+        (True, 5, PriceRule.CampFlatRole.COMPANION, PriceRule.CampFlatDuration.ONE_WEEK),
+        (True, 9, PriceRule.CampFlatRole.COMPANION, PriceRule.CampFlatDuration.TWO_WEEKS),
+    ],
+)
+def test_profile_subsidies_show_only_matching_camp_flat_role_and_duration(is_companion, actual_nights, role, duration):
+    participant = ParticipantFactory(is_youth_group=True, is_companion=is_companion, actual_nights=actual_nights)
+    expected_rule = PriceRuleFactory(
+        camp=participant.camp,
+        kind=PriceRule.Kind.CAMP_FLAT,
+        camp_flat_role=role,
+        camp_flat_duration=duration,
+        foerdersatz=Decimal("0.8000"),
+    )
+    [
+        PriceRuleFactory(
+            camp=participant.camp,
+            kind=PriceRule.Kind.CAMP_FLAT,
+            camp_flat_role=other_role,
+            camp_flat_duration=other_duration,
+        )
+        for other_role, other_duration in [
+            (PriceRule.CampFlatRole.PARTICIPANT, PriceRule.CampFlatDuration.ONE_WEEK),
+            (PriceRule.CampFlatRole.PARTICIPANT, PriceRule.CampFlatDuration.TWO_WEEKS),
+            (PriceRule.CampFlatRole.COMPANION, PriceRule.CampFlatDuration.ONE_WEEK),
+            (PriceRule.CampFlatRole.COMPANION, PriceRule.CampFlatDuration.TWO_WEEKS),
+        ]
+        if (other_role, other_duration) != (role, duration)
+    ]
+    fallback_rule = PriceRuleFactory(camp=participant.camp, kind=PriceRule.Kind.CAMP_FLAT)
+
+    assert [entry.price_rule for entry in participant_profile_subsidies(participant)] == [expected_rule]
+    assert fallback_rule not in [entry.price_rule for entry in participant_profile_subsidies(participant)]
+
+
+@pytest.mark.django_db
+def test_profile_subsidies_use_generic_camp_flat_only_when_no_matching_specific_rule_exists():
+    participant = ParticipantFactory(is_youth_group=True, actual_nights=5)
+    fallback_rule = PriceRuleFactory(camp=participant.camp, kind=PriceRule.Kind.CAMP_FLAT)
+    PriceRuleFactory(
+        camp=participant.camp,
+        kind=PriceRule.Kind.CAMP_FLAT,
+        camp_flat_role=PriceRule.CampFlatRole.PARTICIPANT,
+        camp_flat_duration=PriceRule.CampFlatDuration.TWO_WEEKS,
+    )
+
+    assert [entry.price_rule for entry in participant_profile_subsidies(participant)] == [fallback_rule]
+
+
+@pytest.mark.django_db
+def test_profile_subsidies_omit_camp_flat_when_neither_matching_nor_generic_rule_exists():
+    participant = ParticipantFactory(is_youth_group=True, actual_nights=5)
+    PriceRuleFactory(
+        camp=participant.camp,
+        kind=PriceRule.Kind.CAMP_FLAT,
+        camp_flat_role=PriceRule.CampFlatRole.PARTICIPANT,
+        camp_flat_duration=PriceRule.CampFlatDuration.TWO_WEEKS,
+    )
+    meal_rule = PriceRuleFactory(camp=participant.camp, kind=PriceRule.Kind.MEAL)
+
+    assert [entry.price_rule for entry in participant_profile_subsidies(participant)] == [meal_rule]
+
+
+@pytest.mark.django_db
 def test_profile_post_cannot_change_subsidy_factors(kiosk_client):
     participant = ParticipantFactory(
         is_youth_group=True,
