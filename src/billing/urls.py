@@ -5,6 +5,7 @@ from . import (
     attendance_views,
     email_views,
     kiosk_access_views,
+    legal_views,
     notification_views,
     passkey_views,
     profile_views,
@@ -21,6 +22,20 @@ urlpatterns = [
         name="account-recovery-confirm",
     ),
     path("settings/email/", email_views.email_settings, name="email-settings"),
+    path("settings/legal/", legal_views.legal_page_settings, name="legal-page-settings"),
+    path("legal/<slug:page_slug>/", legal_views.legal_page, name="legal-page"),
+    path(
+        "kiosk/legal/<slug:page_slug>/",
+        legal_views.legal_page,
+        {"kiosk_mode": "private"},
+        name="kiosk-legal-page",
+    ),
+    path(
+        "central/kiosk/legal/<slug:page_slug>/",
+        legal_views.legal_page,
+        {"kiosk_mode": "central"},
+        name="central-kiosk-legal-page",
+    ),
     path(
         "camps/<int:camp_id>/emails/information/",
         email_views.information_email_compose,

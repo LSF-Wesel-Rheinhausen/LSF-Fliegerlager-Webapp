@@ -19,6 +19,7 @@ from .models import (
     DailySettlementBackupSettings,
     DailyShiftTemplate,
     Expense,
+    LegalPageContent,
     MealPlanEntry,
     MealSignup,
     Participant,
@@ -233,6 +234,27 @@ class DailySettlementBackupSettingsForm(forms.ModelForm):
             "run_time": "Uhrzeit",
         }
         widgets = {"run_time": forms.TimeInput(attrs={"type": "time"})}
+
+
+class LegalPageContentForm(forms.ModelForm):
+    """Edit the global legal pages without interpreting their plain-text content."""
+
+    imprint_text = forms.CharField(
+        label="Impressum",
+        required=False,
+        max_length=100_000,
+        widget=forms.Textarea(attrs={"rows": 18, "spellcheck": "true"}),
+    )
+    privacy_text = forms.CharField(
+        label="Datenschutz",
+        required=False,
+        max_length=100_000,
+        widget=forms.Textarea(attrs={"rows": 24, "spellcheck": "true"}),
+    )
+
+    class Meta:
+        model = LegalPageContent
+        fields = ["imprint_text", "privacy_text"]
 
 
 class FirstAdminSetupForm(UserCreationForm):

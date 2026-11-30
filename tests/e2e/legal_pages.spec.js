@@ -1,0 +1,175 @@
+const { expect, test } = require("./fixtures");
+const { configureCampKioskAccess, openKiosk } = require("./kioskAccess");
+
+async function setupFirstAdmin(page) {
+  await page.goto("/setup/");
+  if (page.url().includes("/login/")) {
+    await page.locator("#id_username").fill("admin");
+    await page.locator("#id_password").fill("strong-test-pass-123");
+    await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+    return;
+  }
+  await page.locator("#id_username").fill("admin");
+  await page.locator("#id_email").fill("admin@example.test");
+  await page.locator("#id_password1").fill("strong-test-pass-123");
+  await page.locator("#id_password2").fill("strong-test-pass-123");
+  await page.getByRole("button", { name: "Admin anlegen" }).click();
+}
+
+async function createCampAndParticipant(page) {
+  const start = new Date();
+  const end = new Date(start);
+  end.setDate(end.getDate() + 2);
+  const dateValue = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+  await page.goto("/camps/");
+  await page.getByRole("link", { name: "Lager anlegen" }).click();
+  await page.getByLabel("Name").fill(`Rechtliches ${Date.now()}`);
+  await page.getByLabel("Jahr").fill(String(start.getFullYear()));
+  await page.getByLabel("Beginn").fill(dateValue(start));
+  await page.getByLabel("Ende").fill(dateValue(end));
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await configureCampKioskAccess(page);
+
+  await page.getByRole("link", { name: "Teilnehmer anlegen" }).click();
+  await page.getByLabel("Vorname").fill("Rechtliches");
+  await page.getByLabel("Nachname").fill("Testkonto");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await page.locator(".participant-more-actions > summary").click();
+  await page.getByRole("link", { name: "PIN setzen", exact: true }).click();
+  await page.getByLabel("Neue PIN").fill("2468");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+}
+
+test.use({ serviceWorkers: "block" });
+
+test("global admin edits escaped legal pages and gets an explicit template action", async ({ page }) => {
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await setupFirstAdmin(page);
+  await page.goto("/settings/legal/");
+
+  await expect(page.getByRole("heading", { name: "Impressum und Datenschutz" })).toBeVisible();
+  await expect(page.getByText(/keine vorausgefüllten oder automatisch veröffentlichten Rechtstexte/i)).toBeVisible();
+  await expect(page.locator(".site-footer")).toContainText("Built with love by Jan Sellerbeck 🦫");
+  await expect(page.locator(".site-footer").getByRole("link", { name: "Impressum" })).toHaveAttribute(
+    "href",
+    "/legal/impressum/",
+  );
+  await expect(page.locator(".site-footer").getByRole("link", { name: "Datenschutz" })).toHaveAttribute(
+    "href",
+    "/legal/datenschutz/",
+  );
+
+  const imprintField = page.locator("#id_imprint_text");
+  const imprintPreview = page.locator('[data-legal-preview="imprint"]');
+  await imprintField.fill("Beispielzeile\n<script>window.injected = true</script>");
+  await expect(imprintPreview).toHaveText("Beispielzeile\n<script>window.injected = true</script>");
+  await expect(imprintPreview.locator("script")).toHaveCount(0);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Impressum-Beispiel übernehmen" }).click();
+  await expect(imprintField).toHaveValue(/\[VOLLSTÄNDIGER NAME ODER RECHTSFORM\]/);
+  await expect(imprintPreview).toContainText("[VOLLSTÄNDIGE ANSCHRIFT]");
+  await imprintField.fill("Testinhalt\n<script>alert('sicher')</script>");
+  const privacyField = page.locator("#id_privacy_text");
+  await page.getByRole("button", { name: "Datenschutz-Beispiel übernehmen" }).click();
+  await expect(privacyField).toHaveValue(/\[HOSTING-/);
+  await expect(page.locator('[data-legal-preview="privacy"]')).toContainText("[KONKRETE SPEICHERFRISTEN");
+  await privacyField.fill("Geprüfte Testinformation");
+  await page.getByRole("button", { name: "Rechtstexte speichern und veröffentlichen" }).click();
+  await expect(page.getByText("Impressum und Datenschutzhinweise wurden gespeichert.")).toBeVisible();
+  await expect(page.getByText(/Zuletzt geändert:/)).toBeVisible();
+
+  await page.goto("/legal/impressum/");
+  const legalText = page.locator(".legal-page-text");
+  await expect(legalText).toHaveText("Testinhalt\n<script>alert('sicher')</script>");
+  await expect(legalText.locator("script")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/settings/legal/");
+  const globalMenu = page.locator(".admin-global-menu");
+  if (!(await globalMenu.evaluate((details) => details.open))) {
+    await globalMenu.locator(":scope > summary").click();
+  }
+  const legalMenu = globalMenu.locator(".admin-legal-menu");
+  if (!(await legalMenu.evaluate((details) => details.open))) {
+    await legalMenu.locator(":scope > summary").click();
+  }
+  await expect(globalMenu.getByRole("link", { name: "Impressum", exact: true })).toBeVisible();
+  await expect(globalMenu.getByRole("link", { name: "Datenschutz", exact: true })).toBeVisible();
+  const layout = await page.evaluate(() => ({
+    viewportWidth: innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    footerWidth: document.querySelector(".site-footer").scrollWidth,
+  }));
+  expect(layout.documentWidth - layout.viewportWidth).toBeLessThanOrEqual(1);
+  expect(layout.footerWidth).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(pageErrors).toEqual([]);
+});
+
+test("private and central kiosk menus link to the same protected legal pages", async ({ page }) => {
+  await setupFirstAdmin(page);
+  await page.goto("/settings/legal/");
+  await page.locator("#id_imprint_text").fill("Gemeinsamer globaler Rechtstext");
+  await page.locator("#id_privacy_text").fill("Gemeinsame Datenschutzhinweise");
+  await page.getByRole("button", { name: "Rechtstexte speichern und veröffentlichen" }).click();
+  await createCampAndParticipant(page);
+
+  await openKiosk(page, "/kiosk/login/");
+  await page.getByLabel("Teilnehmer").selectOption({ label: "Rechtliches Testkonto" });
+  await page.getByLabel("PIN:", { exact: true }).fill("2468");
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+  await expect(page).toHaveURL(/\/kiosk\/$/);
+  await expect(page.locator(".site-footer")).toContainText("Built with love by Jan Sellerbeck 🦫");
+  await expect(page.locator(".site-footer").getByRole("link", { name: "Impressum" })).toHaveAttribute(
+    "href",
+    "/kiosk/legal/impressum/",
+  );
+
+  const openKioskMenu = page.getByRole("button", { name: /Weitere Bereiche öffnen/ }).or(
+    page.locator(".kiosk-mobile-bottom-nav").getByRole("link", { name: "Mehr" }),
+  );
+  const menu = page.locator("dialog#kiosk-menu-dialog");
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/kiosk/");
+    await openKioskMenu.click();
+    await expect(menu.getByRole("link", { name: "Impressum", exact: true })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "Datenschutz", exact: true })).toBeVisible();
+    await menu.getByRole("link", { name: "Impressum", exact: true }).click();
+    await expect(page).toHaveURL(/\/kiosk\/legal\/impressum\/$/);
+    await expect(page.locator(".legal-page-text")).toHaveText("Gemeinsamer globaler Rechtstext");
+  }
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openKiosk(page, "/central/kiosk/login/");
+  await page.getByLabel("Teilnehmer").selectOption({ label: "Rechtliches Testkonto" });
+  await page.getByLabel("PIN:", { exact: true }).fill("2468");
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+  await expect(page).toHaveURL(/\/central\/kiosk\/$/);
+  await page.getByRole("button", { name: "Weitere Bereiche öffnen" }).click();
+  const centralMenu = page.locator("dialog#kiosk-menu-dialog");
+  await expect(centralMenu.getByRole("link", { name: "Impressum", exact: true })).toHaveAttribute(
+    "href",
+    "/central/kiosk/legal/impressum/",
+  );
+  await expect(centralMenu.getByRole("link", { name: "Datenschutz", exact: true })).toHaveAttribute(
+    "href",
+    "/central/kiosk/legal/datenschutz/",
+  );
+  await centralMenu.getByRole("link", { name: "Datenschutz", exact: true }).click();
+  await expect(page.locator(".legal-page-text")).toHaveText("Gemeinsame Datenschutzhinweise");
+  await expect(page.locator(".site-footer").getByRole("link", { name: "Datenschutz" })).toHaveAttribute(
+    "href",
+    "/central/kiosk/legal/datenschutz/",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".site-footer").getByRole("link", { name: "Datenschutz" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});

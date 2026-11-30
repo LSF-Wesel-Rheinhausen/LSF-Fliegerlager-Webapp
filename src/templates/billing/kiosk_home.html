@@ -213,6 +213,21 @@
         <span>Hilfe</span>
         <small>Anleitungen zu den wichtigsten Kiosk-Abläufen öffnen.</small>
       </a>
+      {% if kiosk_mode == "central" %}
+        <a class="kiosk-menu__item" href="{% url 'central-kiosk-legal-page' page_slug='impressum' %}">
+          <span>Impressum</span>
+        </a>
+        <a class="kiosk-menu__item" href="{% url 'central-kiosk-legal-page' page_slug='datenschutz' %}">
+          <span>Datenschutz</span>
+        </a>
+      {% else %}
+        <a class="kiosk-menu__item" href="{% url 'kiosk-legal-page' page_slug='impressum' %}">
+          <span>Impressum</span>
+        </a>
+        <a class="kiosk-menu__item" href="{% url 'kiosk-legal-page' page_slug='datenschutz' %}">
+          <span>Datenschutz</span>
+        </a>
+      {% endif %}
       <button type="button" class="kiosk-menu__item" data-dialog-target="pin-change-dialog">
         <span>Eigene PIN ändern</span>
         <small>Persönliche PIN sicher aktualisieren.</small>
