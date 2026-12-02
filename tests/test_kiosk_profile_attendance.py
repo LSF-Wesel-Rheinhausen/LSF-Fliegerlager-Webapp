@@ -14,6 +14,7 @@ from django.utils.translation import override
 from billing.kiosk_access import KIOSK_FAMILY_MEMBER_SESSION_KEY, KIOSK_PARTICIPANT_SESSION_KEY
 from billing.models import (
     AttendanceDay,
+    CampFeatureOverride,
     KioskActionAuditLog,
     Participant,
     ParticipantBookingLink,
@@ -21,7 +22,13 @@ from billing.models import (
 )
 from billing.permissions import EDITOR_GROUP
 from billing.profile_forms import ParticipantFamilyMemberProfileForm, ParticipantProfileForm
-from billing.views import _kiosk_attendance_fingerprint, _kiosk_checkin_original_state, _sign_kiosk_checkin_state
+from billing.views import (
+    KIOSK_MODE_SESSION_KEY,
+    _feature_denied,
+    _kiosk_attendance_fingerprint,
+    _kiosk_checkin_original_state,
+    _sign_kiosk_checkin_state,
+)
 from tests.factories import (
     CampFactory,
     GroupFactory,
@@ -69,8 +76,8 @@ def _profile_post_target(kiosk_client, target_kind):
     return target, reverse("kiosk-family-member-profile", kwargs={"family_member_id": target.pk})
 
 
-def _checkin_targets(kiosk_client):
-    response = kiosk_client.get(reverse("kiosk-home"))
+def _checkin_targets(kiosk_client, route_name="kiosk-home"):
+    response = kiosk_client.get(reverse(route_name))
     assert response.status_code in {200, 400}
     return {target["token"]: target for target in response.context["checkin_participants"]}, response
 
@@ -456,6 +463,114 @@ def test_partner_attendance_never_reads_or_overwrites_existing_comments(kiosk_cl
     assert existing.is_present is True
     assert existing.comment == "owner-only note"
     assert "partner secret" not in save_response.content.decode()
+
+
+@pytest.mark.django_db
+def test_own_checkin_remains_allowed_when_partner_feature_is_disabled(kiosk_client, monkeypatch):
+    monkeypatch.setattr("billing.models.timezone.localdate", lambda: date(2026, 7, 5))
+    camp = CampFactory(starts_on=date(2026, 7, 1), ends_on=date(2026, 7, 10))
+    participant = ParticipantFactory(camp=camp, arrival_date=date(2026, 7, 3), departure_date=date(2026, 7, 6))
+    CampFeatureOverride.objects.create(camp=camp, feature_id="partners", enabled=False)
+    _set_kiosk_identity(kiosk_client, participant=participant)
+    targets, _response = _checkin_targets(kiosk_client)
+
+    response = kiosk_client.post(
+        reverse("kiosk-home"),
+        _attendance_payload(targets[f"participant-{participant.pk}"], present=["2026-07-03"]),
+    )
+
+    assert response.status_code == 302
+    assert AttendanceDay.objects.filter(participant=participant, date=date(2026, 7, 3), is_present=True).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kiosk_mode,route_name", [("private", "kiosk-home"), ("central", "central-kiosk-home")])
+def test_checkin_rechecks_partner_feature_after_camp_lock(kiosk_client, monkeypatch, kiosk_mode, route_name):
+    monkeypatch.setattr("billing.models.timezone.localdate", lambda: date(2026, 7, 5))
+    camp = CampFactory(starts_on=date(2026, 7, 1), ends_on=date(2026, 7, 10))
+    owner = ParticipantFactory(camp=camp, arrival_date=date(2026, 7, 3), departure_date=date(2026, 7, 6))
+    actor = ParticipantFactory(camp=camp, arrival_date=date(2026, 7, 3), departure_date=date(2026, 7, 6))
+    _accepted_partner(actor, owner)
+    _set_kiosk_identity(kiosk_client, participant=actor)
+    session = kiosk_client.session
+    session[KIOSK_MODE_SESSION_KEY] = kiosk_mode
+    session.save()
+    targets, _response = _checkin_targets(kiosk_client, route_name)
+    target = targets[f"participant-{owner.pk}"]
+    original_feature_denied = _feature_denied
+    changed = False
+
+    def disable_partner_feature_after_request_check(locked_camp, feature_id):
+        nonlocal changed
+        response = original_feature_denied(locked_camp, feature_id)
+        if feature_id == "attendance" and not changed:
+            CampFeatureOverride.objects.update_or_create(camp=camp, feature_id="partners", defaults={"enabled": False})
+            changed = True
+        return response
+
+    monkeypatch.setattr("billing.views._feature_denied", disable_partner_feature_after_request_check)
+    response = kiosk_client.post(
+        reverse(route_name),
+        _attendance_payload(target, present=["2026-07-03"]),
+    )
+
+    assert response.status_code == 403
+    owner.refresh_from_db()
+    assert (owner.arrival_date, owner.departure_date) == (date(2026, 7, 3), date(2026, 7, 6))
+    assert not AttendanceDay.objects.filter(participant=owner).exists()
+    assert not KioskActionAuditLog.objects.filter(target_participant=owner).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "action,kiosk_mode,route_name",
+    [
+        ("checkin", "private", "kiosk-home"),
+        ("checkin", "central", "central-kiosk-home"),
+        ("update_attendance_dates", "private", "kiosk-home"),
+        ("update_attendance_dates", "central", "central-kiosk-home"),
+    ],
+)
+def test_attendance_mutations_recheck_feature_after_camp_lock(
+    kiosk_client, monkeypatch, action, kiosk_mode, route_name
+):
+    monkeypatch.setattr("billing.models.timezone.localdate", lambda: date(2026, 7, 5))
+    camp = CampFactory(starts_on=date(2026, 7, 1), ends_on=date(2026, 7, 10))
+    participant = ParticipantFactory(camp=camp, arrival_date=date(2026, 7, 3), departure_date=date(2026, 7, 6))
+    _set_kiosk_identity(kiosk_client, participant=participant)
+    session = kiosk_client.session
+    session[KIOSK_MODE_SESSION_KEY] = kiosk_mode
+    session.save()
+    targets, _response = _checkin_targets(kiosk_client, route_name)
+    original_feature_denied = _feature_denied
+    changed = False
+
+    def disable_attendance_after_request_check(locked_camp, feature_id):
+        nonlocal changed
+        response = original_feature_denied(locked_camp, feature_id)
+        if feature_id == "attendance" and not changed:
+            CampFeatureOverride.objects.update_or_create(
+                camp=camp, feature_id="attendance", defaults={"enabled": False}
+            )
+            changed = True
+        return response
+
+    monkeypatch.setattr("billing.views._feature_denied", disable_attendance_after_request_check)
+    if action == "checkin":
+        post_data = _attendance_payload(targets[f"participant-{participant.pk}"], present=["2026-07-03"])
+    else:
+        post_data = {"action": action, "arrival_date": "2026-07-02", "departure_date": "2026-07-07"}
+    response = kiosk_client.post(reverse(route_name), post_data)
+
+    assert response.status_code == 403
+    participant.refresh_from_db()
+    assert (participant.arrival_date, participant.departure_date, participant.booked_nights) == (
+        date(2026, 7, 3),
+        date(2026, 7, 6),
+        3,
+    )
+    assert not AttendanceDay.objects.filter(participant=participant).exists()
+    assert not KioskActionAuditLog.objects.filter(target_participant=participant).exists()
 
 
 @pytest.mark.django_db

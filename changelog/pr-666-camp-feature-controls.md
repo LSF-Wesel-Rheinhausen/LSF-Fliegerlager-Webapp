@@ -20,3 +20,11 @@ Ergänzt pro Lager steuerbare Teilnehmerfunktionen mit sicherem Katalog, lesbare
 - Entkoppelt die Check-in-Karte von der Essensphase: Check-in bleibt im vier Tage langen Vorbereitungs- und Nachlaufzeitraum sichtbar, wenn Anwesenheit aktiviert und Essen deaktiviert ist.
 - Begrenzt Essens- und Familienaktionen auf zulässige Lagerphasen; die schreibgeschützte Abrechnung nach Lagerende bleibt erhalten.
 - Prüfung: 67 gezielte Python-Tests und 18 Browserfälle in Chromium, Firefox und WebKit erfolgreich (15 im ersten Lauf, die drei korrigierten Vorlager-Erwartungen im gezielten Folgelauf). Ruff, Formatierung, Django, Migrationsabgleich und mypy grün; unabhängiges Review ohne Blocker. Komplettabnahme dieses Durchgangs durch CI/CD.
+
+## Transaktions-Gates nach Rebase auf main
+
+- Prüft die Partnersperre nach der Lagersperre erneut, bevor Partnerbuchungen oder Partner-Check-ins geändert werden.
+- Prüft Anwesenheit nach der Lagersperre erneut für Check-in- und Legacy-Datumsänderungen; gesperrte Änderungen hinterlassen weder Buchungs-/Anwesenheitsänderungen noch Audit-Einträge.
+- Erhöht den PWA-Cachestand auf 48 (Kiosk 49), da dieser Branch CSS-Assets gegenüber main ändert.
+- Ordnet die Funktionsschalter-Migration als `0084` hinter der Rechtstext-Migration `0083` aus #668 ein.
+- Geprüft: 7 gezielte Transaktionsfälle und 4 Migrations-/PWA-Fälle erfolgreich; weitere 150 Tests im fokussierten Vorlauf bestanden. Die sechs dort fehlgeschlagenen neuen Fälle wurden nach Korrektur ihres Datums-/Routing-Testaufbaus erfolgreich gezielt nachgeprüft. Ruff, Formatierung, Django, Migrationsabgleich und mypy grün; unabhängiges Review ohne Blocker. Die vollständige Abnahme des kombinierten Stands übernimmt CI/CD.

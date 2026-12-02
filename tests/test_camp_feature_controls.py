@@ -30,7 +30,7 @@ from tests.factories import CampFactory, ParticipantFactory, SuperUserFactory, U
 from tests.kiosk_helpers import authenticate_kiosk_session
 
 attribute_queued_participant_messages = import_module(
-    "billing.migrations.0083_camp_feature_controls"
+    "billing.migrations.0084_camp_feature_controls"
 ).attribute_queued_participant_messages
 
 

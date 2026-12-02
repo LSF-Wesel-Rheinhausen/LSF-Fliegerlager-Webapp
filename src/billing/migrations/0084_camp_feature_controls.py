@@ -49,7 +49,7 @@ def attribute_queued_participant_messages(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("billing", "0082_local_seed_ownership")]
+    dependencies = [("billing", "0083_add_legal_page_content")]
 
     operations = [
         migrations.CreateModel(

@@ -2854,7 +2854,7 @@ def _lock_accepted_booking_links(
     }
     if not dependencies_locked:
         expected_participant_ids = {participant.pk, *target_ids}
-        _locked_camp, locked_participants, locked_family_members = _lock_booking_authorization_dependencies(
+        locked_camp, locked_participants, locked_family_members = _lock_booking_authorization_dependencies(
             [participant, *targets_by_id.values()],
             family_members_by_id.values(),
             camp=participant.camp,
@@ -2863,6 +2863,10 @@ def _lock_accepted_booking_links(
             family_members_by_id
         ):
             raise PermissionDenied("Die Partner-Vollmacht ist nicht mehr aktiv.")
+    else:
+        locked_camp = participant.camp
+    if target_ids and not feature_enabled(locked_camp, "partners"):
+        raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
     if not target_ids:
         return {}
     booking_links = list(
@@ -3539,6 +3543,8 @@ def _update_kiosk_checkin_dates(request, participant, checkin_participants):
             or set(locked_family_members) != expected_family_member_ids
         ):
             raise PermissionDenied("Der Check-in-Eintrag ist nicht mehr verfügbar.")
+        if not feature_enabled(locked_camp, "attendance"):
+            raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
 
         partner_participants = {}
         for update in updates:
@@ -5290,17 +5296,30 @@ def kiosk_home(request, kiosk_mode="private"):
                 if arrival and departure and departure < arrival:
                     messages.error(request, "Das Abreisedatum darf nicht vor dem Anreisedatum liegen.")
                     return redirect(_kiosk_route(kiosk_mode, "home"))
-                if arrival:
-                    participant.arrival_date = arrival
-                if departure:
-                    participant.departure_date = departure
-                if (
-                    participant.arrival_date
-                    and participant.departure_date
-                    and participant.departure_date >= participant.arrival_date
-                ):
-                    participant.booked_nights = (participant.departure_date - participant.arrival_date).days
-                participant.save(update_fields=["arrival_date", "departure_date", "booked_nights", "updated_at"])
+                with transaction.atomic():
+                    locked_camp, locked_participants, _locked_family_members = _lock_booking_authorization_dependencies(
+                        [participant], camp=participant.camp
+                    )
+                    locked_participant = locked_participants.get(participant.pk)
+                    if locked_participant is None:
+                        raise PermissionDenied("Der Check-in-Eintrag ist nicht mehr verfügbar.")
+                    if not feature_enabled(locked_camp, "attendance"):
+                        raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                    if arrival:
+                        locked_participant.arrival_date = arrival
+                    if departure:
+                        locked_participant.departure_date = departure
+                    if (
+                        locked_participant.arrival_date
+                        and locked_participant.departure_date
+                        and locked_participant.departure_date >= locked_participant.arrival_date
+                    ):
+                        locked_participant.booked_nights = (
+                            locked_participant.departure_date - locked_participant.arrival_date
+                        ).days
+                    locked_participant.save(
+                        update_fields=["arrival_date", "departure_date", "booked_nights", "updated_at"]
+                    )
                 messages.success(request, "Anmeldezeitraum wurde aktualisiert.")
             except (ValueError, TypeError):
                 messages.error(request, "Ungültiges Datumsformat.")
