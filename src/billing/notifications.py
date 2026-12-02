@@ -563,7 +563,9 @@ def generate_scheduled_notifications(*, now: Any | None = None) -> int:
     current = now or timezone.now()
     today = timezone.localdate(current)
     created = 0
-    assignments = ShiftAssignment.objects.select_related("participant", "family_member", "shift", "shift__camp").filter(
+    assignments = ShiftAssignment.objects.select_related(
+        "participant", "participant__camp", "family_member", "shift", "shift__camp"
+    ).filter(
         shift__date__gte=today,
         shift__date__lte=today + timedelta(days=1),
         participant__archived_at__isnull=True,
@@ -788,6 +790,12 @@ def send_due_push_messages(*, batch_size: int = 50) -> PushDeliveryResult:
                     if locked_message is None:
                         failed += 1
                         continue
+                    if (
+                        locked_message.status == PushMessage.Status.FAILED
+                        and locked_message.last_error_code == "feature_disabled"
+                    ):
+                        failed += 1
+                        continue
                     if is_removed_subscription:
                         if locked_message.account_recovery_id is not None:
                             consume_account_recovery_token(locked_message.account_recovery_id)
@@ -844,6 +852,12 @@ def send_due_push_messages(*, batch_size: int = 50) -> PushDeliveryResult:
                 locked_subscription = PushSubscription.objects.select_for_update().filter(pk=subscription.pk).first()
                 locked_message = PushMessage.objects.select_for_update().filter(pk=message.pk).first()
                 if locked_message is None:
+                    failed += 1
+                    continue
+                if (
+                    locked_message.status == PushMessage.Status.FAILED
+                    and locked_message.last_error_code == "feature_disabled"
+                ):
                     failed += 1
                     continue
                 if locked_subscription is None:

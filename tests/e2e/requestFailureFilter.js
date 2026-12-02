@@ -9,6 +9,11 @@ const PWA_MANIFEST_PATHS = new Set([
   "/kiosk/manifest.webmanifest",
   "/central/kiosk/manifest.webmanifest",
 ]);
+const NAVIGATION_CANCELLED_ASSET_PATHS = new Set([
+  "/static/billing/pwa.js?v=3",
+  "/static/billing/app-v8.css",
+  "/static/billing/theme.js?v=2",
+]);
 const ADMIN_MOBILE_CANCELLED_PATHS = new Set([
   "/service-worker.js",
   "/manifest.webmanifest",
@@ -28,10 +33,10 @@ function requestFailureDetails(request) {
   };
 }
 
-function parseLocalRequestUrl(rawUrl) {
+function parseLocalRequestUrl(rawUrl, { allowSearch = false } = {}) {
   try {
     const url = new URL(rawUrl);
-    if (!LOCAL_REQUEST_HOSTS.has(url.hostname) || url.search || url.hash) {
+    if (!LOCAL_REQUEST_HOSTS.has(url.hostname) || (!allowSearch && url.search) || url.hash) {
       return null;
     }
     return url;
@@ -50,11 +55,17 @@ function isBenignPageRequestFailure(details) {
   if (details.method !== "GET") {
     return false;
   }
-  const url = parseLocalRequestUrl(details.url);
+  const url = parseLocalRequestUrl(details.url, { allowSearch: true });
   if (!url || !hasKnownAbortedFailure(details.errorText)) {
     return false;
   }
-  return url.pathname === ADMIN_ICON_PATH || PWA_MANIFEST_PATHS.has(url.pathname);
+  if (!url.search && (url.pathname === ADMIN_ICON_PATH || PWA_MANIFEST_PATHS.has(url.pathname))) {
+    return true;
+  }
+  return (
+    details.errorText === "NS_BINDING_ABORTED" &&
+    NAVIGATION_CANCELLED_ASSET_PATHS.has(`${url.pathname}${url.search}`)
+  );
 }
 
 function isAllowedAdminMobileCancelledFailure(details) {

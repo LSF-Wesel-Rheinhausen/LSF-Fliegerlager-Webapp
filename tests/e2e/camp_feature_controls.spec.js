@@ -61,7 +61,9 @@ test("camp feature switch persists and gates private and central kiosk routes", 
   await page.emulateMedia({ colorScheme: "dark" });
   await page.emulateMedia({ colorScheme: "light" });
   const shifts = page.getByRole("checkbox", { name: "Dienste verwalten" });
+  const family = page.getByRole("checkbox", { name: "Familienmitglieder verwalten" });
   await expect(shifts).toBeChecked();
+  await expect(family).toBeChecked();
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 390, height: 844 },
@@ -89,6 +91,7 @@ test("camp feature switch persists and gates private and central kiosk routes", 
   await shifts.focus();
   await page.keyboard.press("Space");
   await expect(shifts).not.toBeChecked();
+  await family.uncheck();
   await page.getByRole("button", { name: "Speichern" }).click();
   await page.goto(editUrl);
   await expect(page.getByRole("checkbox", { name: "Dienste verwalten" })).not.toBeChecked();
@@ -114,6 +117,10 @@ test("camp feature switch persists and gates private and central kiosk routes", 
         await kiosk.setViewportSize(viewport);
         await kiosk.goto(mode.home);
         await expect(kiosk.locator(`a[href="${mode.shifts}"]`)).toHaveCount(0);
+        await expect(kiosk.locator("#family-management-dialog, #family-dialog")).toHaveCount(0);
+        for (const dialogId of ["quick-cancel-dialog", "meal-retract-dialog", "summary-dialog", "checkin-dialog"]) {
+          await expect(kiosk.locator(`#${dialogId}`)).toBeAttached();
+        }
         expect(await kiosk.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       }
 

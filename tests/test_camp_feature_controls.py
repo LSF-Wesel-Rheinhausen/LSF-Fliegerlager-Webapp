@@ -1,4 +1,5 @@
 import re
+from datetime import timedelta
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -9,6 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from billing import views as billing_views
 from billing.feature_controls import FEATURE_LABELS, feature_enabled
@@ -301,6 +303,26 @@ def test_render_then_disable_hides_user_actions_but_keeps_read_history_and_denie
     donation_post = kiosk_client.post(reverse(route_name), {"action": "donate", "donation_amount": "5"})
     assert donation_post.status_code == 302
     assert Charge.objects.filter(participant=participant, kind=Charge.Kind.DONATION).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("route_name", ["kiosk-home", "central-kiosk-home"])
+def test_disabling_family_keeps_unrelated_kiosk_dialogs(kiosk_client, route_name):
+    camp = CampFactory(
+        starts_on=timezone.localdate() - timedelta(days=1),
+        ends_on=timezone.localdate() + timedelta(days=2),
+    )
+    participant = ParticipantFactory(camp=camp)
+    _authenticate(kiosk_client, participant)
+    CampFeatureOverride.objects.create(camp=camp, feature_id="family", enabled=False)
+
+    response = kiosk_client.get(reverse(route_name))
+
+    assert response.status_code == 200
+    for dialog_id in ("quick-cancel-dialog", "meal-retract-dialog", "summary-dialog", "checkin-dialog"):
+        assert f'id="{dialog_id}"'.encode() in response.content
+    assert b'id="family-management-dialog"' not in response.content
+    assert b'id="family-dialog"' not in response.content
 
 
 @pytest.mark.django_db

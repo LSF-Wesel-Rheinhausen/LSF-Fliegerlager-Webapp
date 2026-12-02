@@ -694,7 +694,7 @@
             <p>Lege Personen an, die über dein Konto mit Essen buchen oder mitgerechnet werden sollen.</p>
           </div>
         {% endfor %}
-      </dialog>{% endif %}
+      </dialog>{% endif %}{% endif %}
 
   <dialog id="quick-cancel-dialog" class="kiosk-dialog kiosk-dialog--compact" aria-labelledby="quick-cancel-dialog-title">
     <form method="dialog" class="dialog-heading">
@@ -1278,7 +1278,7 @@
   </dialog>
   {% endif %}
 
-      {% endif %}<dialog id="contact-dialog" class="kiosk-dialog kiosk-dialog--compact" aria-labelledby="contact-dialog-title">
+      <dialog id="contact-dialog" class="kiosk-dialog kiosk-dialog--compact" aria-labelledby="contact-dialog-title">
     <form method="dialog" class="dialog-heading">
       <h2 id="contact-dialog-title">Kontakt Lagerleitung</h2>
       <button class="button button-secondary">Schließen</button>

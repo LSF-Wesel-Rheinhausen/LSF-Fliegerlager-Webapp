@@ -6,3 +6,11 @@ Ergänzt pro Lager steuerbare Teilnehmerfunktionen mit sicherem Katalog, lesbare
 - Synchronisiert Änderungen an Funktionsschaltern über die Lagersperre mit Buchungen und Stornierungen. Der Funktionsstatus wird innerhalb der Transaktion erneut geprüft, beim Stornieren anhand der gesperrten Buchung.
 - Präzisiert Browserprüfungen für abgebrochene lokale Anfragen sowie Lager- und Kiosk-Navigation.
 - Prüfung: 24 gezielte Python-Tests und 27 Browsertests in Chromium, Firefox und WebKit bestanden; Ruff, Formatierung, Django, Migrationsabgleich und mypy erfolgreich. Die vollständige Abnahme dieses Korrekturlaufs erfolgt durch CI/CD.
+
+## Weitere Review-Korrekturen
+
+- Beschränkt den Familienschalter auf die zugehörigen Dialoge; unabhängig aktivierte Buchungs-, Abrechnungs- und Anwesenheitsdialoge bleiben erreichbar.
+- Bewahrt die endgültige Unterdrückung optionaler Push-Nachrichten auch beim Abschluss eines bereits laufenden Versandversuchs.
+- Lädt Teilnehmerlager für Diensterinnerungen vorab statt pro Zuweisung.
+- Erkennt ausschließlich nachgewiesene Firefox-Navigationsabbrüche für drei lokale CSS-/JavaScript-Dateien; andere Ladefehler bleiben sichtbar.
+- Verifiziert: 29 gezielte Python-Tests, 8 Request-Filter-Tests und 18 Browsertests in Chromium, Firefox und WebKit erfolgreich. Ruff, Formatierung, Django, Migrationsabgleich und mypy grün; unabhängiges Review ohne Blocker. Komplettabnahme dieses Durchgangs durch CI/CD.
