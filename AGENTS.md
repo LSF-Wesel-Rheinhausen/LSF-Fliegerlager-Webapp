@@ -13,6 +13,9 @@
 
 ## Workflow
 
+- For every design change intended for a pull request, include representative desktop and mobile screenshots in the PR, using only synthetic placeholder data.
+- For every design change, consult and use the existing Stitch project **Minimalist Fliegerlager Design System** (project ID `10047472687122415544`) before implementation. Record the Stitch screen/reference used and include representative screenshots from the implemented app in the PR; use synthetic placeholder data only. Do not send secrets or personal data to Stitch. If the project or required screen cannot be accessed, stop the design work and report the blocker; do not invent a substitute design or claim Stitch alignment.
+
 1. **Explore:** inspect the relevant tree, contracts, tests, and history. For codebase questions, query Graphify first as described below.
 2. **Plan:** before editing, present a concrete plan and wait for explicit implementation approval unless the user already granted it.
 3. **Implement:** make the smallest coherent change. Add or update tests before or with behavioral code.

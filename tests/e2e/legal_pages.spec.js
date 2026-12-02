@@ -49,14 +49,14 @@ async function createCampAndParticipant(page) {
 
 test.use({ serviceWorkers: "block" });
 
-test("global admin edits escaped legal pages and gets an explicit template action", async ({ page }) => {
+test("global admin edits escaped legal pages and gets an explicit template action", async ({ page }, testInfo) => {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await setupFirstAdmin(page);
   await page.goto("/settings/legal/");
 
   await expect(page.getByRole("heading", { name: "Impressum und Datenschutz" })).toBeVisible();
-  await expect(page.getByText(/keine vorausgefüllten oder automatisch veröffentlichten Rechtstexte/i)).toBeVisible();
+  await expect(page.getByText(/Die Beispiele sind vollständig formuliert/i)).toBeVisible();
   await expect(page.locator(".site-footer")).toContainText("Built with love by Jan Sellerbeck 🦫");
   await expect(page.locator(".site-footer").getByRole("link", { name: "Impressum" })).toHaveAttribute(
     "href",
@@ -69,20 +69,27 @@ test("global admin edits escaped legal pages and gets an explicit template actio
 
   const imprintField = page.locator("#id_imprint_text");
   const imprintPreview = page.locator('[data-legal-preview="imprint"]');
+  const privacyField = page.locator("#id_privacy_text");
+  await page.getByRole("button", { name: "Impressum-Beispiel übernehmen" }).click();
+  await expect(imprintField).toHaveValue(/\[Vor- und Nachname des Anbieters\]/);
+  await expect(imprintPreview).toContainText("Angaben gemäß § 5 DDG");
+  await page.getByRole("button", { name: "Datenschutz-Beispiel übernehmen" }).click();
+  await expect(privacyField).toHaveValue(/\[Vor- und Nachname des Verantwortlichen\]/);
+  await expect(privacyField).toHaveValue(/Art. 6 Abs. 1 lit. b DSGVO/);
+  await expect(page.locator('[data-legal-preview="privacy"]')).toContainText("Browser-Speicher und installierbare Web-App");
+  await testInfo.attach("legal-editor-desktop.png", {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: "image/png",
+  });
+
   await imprintField.fill("Beispielzeile\n<script>window.injected = true</script>");
   await expect(imprintPreview).toHaveText("Beispielzeile\n<script>window.injected = true</script>");
   await expect(imprintPreview.locator("script")).toHaveCount(0);
-
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Impressum-Beispiel übernehmen" }).click();
-  await expect(imprintField).toHaveValue(/\[VOLLSTÄNDIGER NAME ODER RECHTSFORM\]/);
-  await expect(imprintPreview).toContainText("[VOLLSTÄNDIGE ANSCHRIFT]");
+  await expect(imprintField).toHaveValue(/\[Vor- und Nachname des Anbieters\]/);
+  await expect(imprintPreview).toContainText("[Anschrift: Straße und Hausnummer]");
   await imprintField.fill("Testinhalt\n<script>alert('sicher')</script>");
-  const privacyField = page.locator("#id_privacy_text");
-  await page.getByRole("button", { name: "Datenschutz-Beispiel übernehmen" }).click();
-  await expect(privacyField).toHaveValue(/\[HOSTING-/);
-  await expect(page.locator('[data-legal-preview="privacy"]')).toContainText("[KONKRETE SPEICHERFRISTEN");
-  await privacyField.fill("Geprüfte Testinformation");
   await page.getByRole("button", { name: "Rechtstexte speichern und veröffentlichen" }).click();
   await expect(page.getByText("Impressum und Datenschutzhinweise wurden gespeichert.")).toBeVisible();
   await expect(page.getByText(/Zuletzt geändert:/)).toBeVisible();
@@ -91,6 +98,13 @@ test("global admin edits escaped legal pages and gets an explicit template actio
   const legalText = page.locator(".legal-page-text");
   await expect(legalText).toHaveText("Testinhalt\n<script>alert('sicher')</script>");
   await expect(legalText.locator("script")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/legal/datenschutz/");
+  await expect(page.locator(".legal-page-text")).toContainText("Fliegerlager-App");
+  await testInfo.attach("legal-page-mobile.png", {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: "image/png",
+  });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
