@@ -672,7 +672,7 @@ test("Admin configures and centrally revokes every camp kiosk access", async ({ 
   await expect(page.getByRole("heading", { name: "Lager-PIN eingeben" })).toBeVisible();
 });
 
-test("Pre-camp kiosk stays compact and exposes only preparation areas", async ({ page }) => {
+test("Pre-camp kiosk stays compact and exposes preparation areas with check-in", async ({ page }) => {
   await setupFirstAdmin(page);
   await createCamp(page, "Vorlager", 2, 4);
   await createParticipant(page, "Ada", "Lovelace", "", "1234");
@@ -696,7 +696,8 @@ test("Pre-camp kiosk stays compact and exposes only preparation areas", async ({
 
   await expect(page.locator("[data-pre-camp-overview]")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
-  await expect(page.locator("[data-kiosk-card]")).toHaveCount(0);
+  await expect(page.locator('[data-kiosk-card="check-in"]')).toBeVisible();
+  await expect(page.locator("[data-kiosk-card]")).toHaveCount(1);
   await page.getByRole("button", { name: /Weitere Bereiche öffnen/ }).or(page.locator(".kiosk-mobile-bottom-nav").getByRole("link", { name: "Mehr" })).click();
   const menu = page.locator("dialog#kiosk-menu-dialog");
   await expect(menu.getByRole("button", { name: /Familie/ })).toBeVisible();

@@ -14,3 +14,9 @@ Ergänzt pro Lager steuerbare Teilnehmerfunktionen mit sicherem Katalog, lesbare
 - Lädt Teilnehmerlager für Diensterinnerungen vorab statt pro Zuweisung.
 - Erkennt ausschließlich nachgewiesene Firefox-Navigationsabbrüche für drei lokale CSS-/JavaScript-Dateien; andere Ladefehler bleiben sichtbar.
 - Verifiziert: 29 gezielte Python-Tests, 8 Request-Filter-Tests und 18 Browsertests in Chromium, Firefox und WebKit erfolgreich. Ruff, Formatierung, Django, Migrationsabgleich und mypy grün; unabhängiges Review ohne Blocker. Komplettabnahme dieses Durchgangs durch CI/CD.
+
+## Rendering-Korrekturen
+
+- Entkoppelt die Check-in-Karte von der Essensphase: Check-in bleibt im vier Tage langen Vorbereitungs- und Nachlaufzeitraum sichtbar, wenn Anwesenheit aktiviert und Essen deaktiviert ist.
+- Begrenzt Essens- und Familienaktionen auf zulässige Lagerphasen; die schreibgeschützte Abrechnung nach Lagerende bleibt erhalten.
+- Prüfung: 67 gezielte Python-Tests und 18 Browserfälle in Chromium, Firefox und WebKit erfolgreich (15 im ersten Lauf, die drei korrigierten Vorlager-Erwartungen im gezielten Folgelauf). Ruff, Formatierung, Django, Migrationsabgleich und mypy grün; unabhängiges Review ohne Blocker. Komplettabnahme dieses Durchgangs durch CI/CD.

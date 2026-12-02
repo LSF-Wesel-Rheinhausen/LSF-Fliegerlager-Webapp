@@ -296,7 +296,7 @@
     </section>
   {% endif %}
 
-  {% if kiosk_features.meals and show_meal_area or kiosk_features.meals and is_pre_camp and preorder_meals or kiosk_features.drinks and show_meal_area or kiosk_features.shifts and show_meal_area or kiosk_features.attendance and show_meal_area %}
+  {% if kiosk_features.meals and show_meal_area or kiosk_features.meals and is_pre_camp and preorder_meals or kiosk_features.drinks and show_meal_area or kiosk_features.shifts and show_meal_area or kiosk_features.attendance and checkin_available %}
     <div class="kiosk-masonry" data-kiosk-masonry>
       {% if show_meal_area and kiosk_features.drinks or show_meal_area and kiosk_features.meals %}
         <form method="post" id="quick-booking-form" class="kiosk-masonry__contents">
@@ -384,7 +384,7 @@
       </form>
       {% endif %}
 
-      {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "dinner" in preorder_meals %}
+      {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "dinner" in preorder_meals %}
       <dialog id="meal-calendar-dialog" class="kiosk-dialog kiosk-dialog--wide" aria-labelledby="meal-calendar-dialog-title">
         <div class="kiosk-card__header kiosk-section-heading">
           <div class="kiosk-card__header-main">
@@ -444,7 +444,7 @@
       </dialog>
       {% endif %}
 
-      {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "breakfast" in preorder_meals %}
+      {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "breakfast" in preorder_meals %}
       <dialog id="breakfast-meal-calendar" class="kiosk-dialog kiosk-dialog--wide" aria-labelledby="breakfast-meal-calendar-title">
         <div class="kiosk-card__header kiosk-section-heading">
           <div class="kiosk-card__header-main">
@@ -892,7 +892,7 @@
     </dialog>
   {% endif %}
 
-  {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "breakfast" in preorder_meals %}
+  {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "breakfast" in preorder_meals %}
   <dialog id="food-dialog" class="kiosk-dialog kiosk-dialog--wide" aria-labelledby="food-dialog-title">
     <form method="dialog" class="dialog-heading">
       <h2 id="food-dialog-title">Verpflegung buchen</h2>
@@ -913,7 +913,7 @@
   </dialog>
   {% endif %}
 
-  {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "dinner" in preorder_meals %}
+  {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "dinner" in preorder_meals %}
   {% for day in meal_calendar_days %}
     <dialog id="meal-day-detail-{{ day.date|date:'Y-m-d' }}" class="kiosk-dialog kiosk-dialog--compact" aria-labelledby="meal-day-detail-title-{{ day.date|date:'Y-m-d' }}">
       <form method="dialog" class="dialog-heading">
@@ -990,7 +990,7 @@
           </div>
         {% endif %}
         {% if not slot.locked and slot.price_rule %}
-          {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "dinner" in preorder_meals %}
+          {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "dinner" in preorder_meals %}
             <div class="dialog-actions">
               <button
                 type="button"
@@ -1010,7 +1010,7 @@
   {% endfor %}
   {% endif %}
 
-  {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "breakfast" in preorder_meals %}
+  {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "breakfast" in preorder_meals %}
   {% for day in breakfast_calendar_days %}
     <dialog id="breakfast-meal-day-detail-{{ day.date|date:'Y-m-d' }}" class="kiosk-dialog kiosk-dialog--compact" aria-labelledby="breakfast-meal-day-detail-title-{{ day.date|date:'Y-m-d' }}">
       <form method="dialog" class="dialog-heading">
@@ -1046,7 +1046,7 @@
           <div class="kiosk-empty"><strong>Keine Frühstücksbuchung für diesen Tag.</strong></div>
         {% endif %}
         {% if not slot.locked and slot.price_rule %}
-          {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "breakfast" in preorder_meals %}
+          {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "breakfast" in preorder_meals %}
             <div class="dialog-actions"><button type="button" class="button" data-open-breakfast-meal-dialog data-breakfast-meal-date="{{ day.date|date:'Y-m-d' }}">Frühstück für diesen Tag vorbestellen</button></div>
           {% endif %}
         {% endif %}
@@ -1055,7 +1055,7 @@
   {% endfor %}
   {% endif %}
 
-  {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "dinner" in preorder_meals %}
+  {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "dinner" in preorder_meals %}
   <dialog id="meal-dialog" class="kiosk-dialog kiosk-dialog--wide meal-booking-dialog" aria-labelledby="meal-dialog-title">
     <form method="dialog" class="dialog-heading">
       <div>
@@ -1138,7 +1138,7 @@
   </dialog>
   {% endif %}
 
-  {% if kiosk_features.meals and not is_pre_camp or kiosk_features.meals and "breakfast" in preorder_meals %}
+  {% if kiosk_features.meals and not is_pre_camp and not is_post_camp or kiosk_features.meals and is_pre_camp and "breakfast" in preorder_meals %}
   <dialog id="breakfast-meal-dialog" class="kiosk-dialog kiosk-dialog--wide meal-booking-dialog" aria-labelledby="breakfast-meal-dialog-title">
     <form method="dialog" class="dialog-heading">
       <div>
@@ -1172,7 +1172,7 @@
   </dialog>
   {% endif %}
 
-  {% if kiosk_features.family and not kiosk_actor_is_family_member %}<dialog id="family-dialog" class="kiosk-dialog kiosk-dialog--compact" aria-labelledby="family-dialog-title">
+  {% if kiosk_features.family and not kiosk_actor_is_family_member and not is_post_camp %}<dialog id="family-dialog" class="kiosk-dialog kiosk-dialog--compact" aria-labelledby="family-dialog-title">
     <form method="dialog" class="dialog-heading">
       <h2 id="family-dialog-title">Familienmitglied anlegen</h2>
       <button class="button button-secondary">Schließen</button>
