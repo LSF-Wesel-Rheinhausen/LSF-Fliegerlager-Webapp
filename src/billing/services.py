@@ -1756,6 +1756,32 @@ def participant_subsidy_rate(participant, subsidy_rate):
     return min(rate(raw_rate), Decimal("1.0000"))
 
 
+@dataclass(frozen=True)
+class ParticipantProfileSubsidy:
+    """The effective participant subsidy for one applicable, current price rule."""
+
+    price_rule: PriceRule
+    effective_rate: Decimal
+
+
+def participant_profile_subsidies(participant: Participant) -> list[ParticipantProfileSubsidy]:
+    """Return current, applicable price-rule subsidies for a youth-group participant."""
+    if not participant.is_youth_group:
+        return []
+    rules = list(participant.camp.price_rules.filter(is_archived=False))
+    camp_flat_rules = [rule for rule in rules if rule.kind == PriceRule.Kind.CAMP_FLAT]
+    selected_camp_flat_rules = _participant_camp_flat_rules(participant, camp_flat_rules)
+    return [
+        ParticipantProfileSubsidy(
+            price_rule=rule,
+            effective_rate=participant_subsidy_rate(participant, rule.foerdersatz),
+        )
+        for rule in rules
+        if rule.kind != PriceRule.Kind.CAMP_FLAT or rule in selected_camp_flat_rules
+        if _rule_applies(rule, participant)
+    ]
+
+
 def family_member_subsidy_rate(
     guardian: Participant,
     family_member: ParticipantFamilyMember | None,
@@ -1808,16 +1834,7 @@ def default_charge_lines(
     available_rules = list(default_rules)
     rules = [rule for rule in available_rules if rule.kind == PriceRule.Kind.NIGHT]
     camp_flat_rules = [rule for rule in available_rules if rule.kind == PriceRule.Kind.CAMP_FLAT]
-    matching_camp_flat_rules = [
-        rule
-        for rule in camp_flat_rules
-        if rule.camp_flat_duration == participant_camp_flat_duration(participant)
-        and rule.camp_flat_role == participant_camp_flat_role(participant)
-    ]
-    if matching_camp_flat_rules:
-        rules.extend(matching_camp_flat_rules)
-    else:
-        rules.extend(rule for rule in camp_flat_rules if rule.camp_flat_duration == "" and rule.camp_flat_role == "")
+    rules.extend(_participant_camp_flat_rules(participant, camp_flat_rules))
     lines = []
     for rule in rules:
         if not _rule_applies(rule, participant):
@@ -1836,6 +1853,19 @@ def default_charge_lines(
             )
         )
     return lines
+
+
+def _participant_camp_flat_rules(participant, camp_flat_rules):
+    """Select camp-flat rules with the same role, duration, and fallback used for billing."""
+    matching_rules = [
+        rule
+        for rule in camp_flat_rules
+        if rule.camp_flat_duration == participant_camp_flat_duration(participant)
+        and rule.camp_flat_role == participant_camp_flat_role(participant)
+    ]
+    if matching_rules:
+        return matching_rules
+    return [rule for rule in camp_flat_rules if rule.camp_flat_duration == "" and rule.camp_flat_role == ""]
 
 
 def family_member_camp_flat_duration(member: ParticipantFamilyMember, guardian: Participant) -> str:
