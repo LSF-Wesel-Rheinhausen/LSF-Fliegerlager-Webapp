@@ -10,7 +10,7 @@ from django.shortcuts import redirect
 from django.utils.cache import patch_cache_control, patch_vary_headers
 
 from .models import CampKioskAccess
-from .permissions import is_editor
+from .permissions import is_admin, is_editor
 
 KIOSK_ACCESS_COOKIE_NAME = "fliegerlager_kiosk_access"
 KIOSK_ACCESS_SIGNING_SALT = "billing.kiosk-access.v1"
@@ -37,6 +37,7 @@ PUBLIC_KIOSK_ROUTES = frozenset(
     }
 )
 KIOSK_ACCESS_PROMPT_ROUTES = frozenset({"kiosk-access", "central-kiosk-access"})
+ADMIN_ACCESSIBLE_KIOSK_ROUTES = frozenset({"kiosk-legal-page", "central-kiosk-legal-page"})
 
 
 def _signed_access_value(access: CampKioskAccess) -> str:
@@ -146,6 +147,8 @@ class KioskAccessMiddleware:
         if protects_kiosk_route or protects_kiosk_receipt or route_name in KIOSK_ACCESS_PROMPT_ROUTES:
             request._kiosk_access_response_private = True  # type: ignore[attr-defined]
         if not protects_kiosk_route and not protects_kiosk_receipt:
+            return None
+        if route_name in ADMIN_ACCESSIBLE_KIOSK_ROUTES and is_admin(request.user):
             return None
         access = kiosk_access_from_request(request)
         if access is not None:

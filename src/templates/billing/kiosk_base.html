@@ -65,6 +65,18 @@
       {% endfor %}
       {% block content %}{% endblock %}
     </main>
+    <footer class="site-footer kiosk-site-footer{% if participant and kiosk_mode == 'private' %} kiosk-site-footer--mobile-nav{% endif %}">
+      <span>Built with love by Jan Sellerbeck 🦫</span>
+      <nav aria-label="Rechtliches">
+        {% if kiosk_mode == "central" %}
+          <a href="{% url 'central-kiosk-legal-page' page_slug='impressum' %}">Impressum</a>
+          <a href="{% url 'central-kiosk-legal-page' page_slug='datenschutz' %}">Datenschutz</a>
+        {% else %}
+          <a href="{% url 'kiosk-legal-page' page_slug='impressum' %}">Impressum</a>
+          <a href="{% url 'kiosk-legal-page' page_slug='datenschutz' %}">Datenschutz</a>
+        {% endif %}
+      </nav>
+    </footer>
     {% if participant and kiosk_mode == "private" %}
       <nav class="kiosk-mobile-bottom-nav" aria-label="Mobile Navigation">
         <a href="{{ kiosk_urls.home }}" class="kiosk-mobile-bottom-nav__item{% if request.resolver_match.url_name == 'kiosk-home' and not request.path|slice:'-5:' == '#essen' and not request.path|slice:'-5:' == '#menu' %} is-active{% endif %}"{% if request.resolver_match.url_name == 'kiosk-home' %} aria-current="page"{% endif %}>

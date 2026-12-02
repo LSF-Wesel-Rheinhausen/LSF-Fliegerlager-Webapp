@@ -332,7 +332,7 @@ async function setupFirstAdmin(page) {
 async function logout(page) {
   const globalMenu = page.locator(".admin-global-menu");
   if (await globalMenu.count() && !(await globalMenu.evaluate(menu => menu.open))) {
-    await globalMenu.locator("summary").click();
+    await globalMenu.locator(":scope > summary").click();
   }
   await page.getByRole("button", { name: "Abmelden" }).click();
 }
@@ -2000,7 +2000,7 @@ test("Kiosk masonry and expense cards stay responsive and accessible", async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   const globalMenu = page.locator(".admin-global-menu");
   await expect(globalMenu).not.toHaveAttribute("open", "");
-  await expect(globalMenu.locator("summary")).toBeVisible();
+  await expect(globalMenu.locator(":scope > summary")).toBeVisible();
   const mobileHeaderHeight = await page.locator("header.topbar").evaluate(header => header.getBoundingClientRect().height);
   expect(mobileHeaderHeight, "Mobile Kopfzeile mit geschlossenem Verwaltungsmenü bleibt kompakt").toBeLessThanOrEqual(160);
   await assertNoUnexpectedOverflow(page);

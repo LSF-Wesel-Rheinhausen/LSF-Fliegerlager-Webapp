@@ -123,6 +123,30 @@ class EmailConfiguration(TimeStampedModel):
         return self.from_email or "E-Mail-Versand"
 
 
+class LegalPageContent(TimeStampedModel):
+    """Store the two global legal pages as administrator-managed plain text."""
+
+    imprint_text = models.TextField(blank=True, verbose_name="Impressum")
+    privacy_text = models.TextField(blank=True, verbose_name="Datenschutz")
+
+    class Meta:
+        verbose_name = "Rechtliche Seiten"
+        verbose_name_plural = "Rechtliche Seiten"
+
+    @classmethod
+    def load(cls) -> "LegalPageContent":
+        """Return the fixed singleton, creating it with unpublished empty content."""
+        content, _created = cls.objects.get_or_create(pk=1)
+        return content
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return "Impressum und Datenschutz"
+
+
 class EmailTestLog(TimeStampedModel):
     """Audit one explicit SMTP test without storing credentials or response text."""
 

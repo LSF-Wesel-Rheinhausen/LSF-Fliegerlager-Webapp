@@ -48,6 +48,14 @@
               {% if user|can_manage_users %}
                 <a class="button button-secondary nav-link{% if request.resolver_match.url_name == 'email-settings' %} is-active{% endif %}" href="{% url 'email-settings' %}"{% if request.resolver_match.url_name == 'email-settings' %} aria-current="page"{% endif %}>E-Mail</a>
                 <a class="button button-secondary nav-link{% if request.resolver_match.url_name == 'user-list' %} is-active{% endif %}" href="{% url 'user-list' %}"{% if request.resolver_match.url_name == 'user-list' %} aria-current="page"{% endif %}>Nutzer</a>
+                <details class="admin-legal-menu">
+                  <summary class="button button-secondary nav-link">Rechtliches</summary>
+                  <div>
+                    <a class="button button-secondary nav-link" href="{% url 'legal-page' page_slug='impressum' %}">Impressum</a>
+                    <a class="button button-secondary nav-link" href="{% url 'legal-page' page_slug='datenschutz' %}">Datenschutz</a>
+                    <a class="button button-secondary nav-link" href="{% url 'legal-page-settings' %}">Rechtliches verwalten</a>
+                  </div>
+                </details>
               {% endif %}
               {% if user.is_superuser %}
                 <a class="button button-secondary nav-link{% if request.resolver_match.url_name == 'deployment-update' %} is-active{% endif %}" href="{% url 'deployment-update' %}"{% if request.resolver_match.url_name == 'deployment-update' %} aria-current="page"{% endif %}>Updates</a>
@@ -81,6 +89,17 @@
         {% block content %}{% endblock %}
       </div>
     </main>
+
+    {% if user|can_manage_users %}
+      <footer class="site-footer">
+        <span>Built with love by Jan Sellerbeck 🦫</span>
+        <nav aria-label="Rechtliches">
+          <a href="{% url 'legal-page' page_slug='impressum' %}">Impressum</a>
+          <a href="{% url 'legal-page' page_slug='datenschutz' %}">Datenschutz</a>
+          <a href="{% url 'legal-page-settings' %}">Rechtliches verwalten</a>
+        </nav>
+      </footer>
+    {% endif %}
 
     {% include "includes/pwa_install_dialog.html" %}
     {% include "includes/pdf_preview_dialog.html" %}

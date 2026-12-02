@@ -1,0 +1,27 @@
+{% extends base_template %}
+{% load billing_format %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <div class="toolbar">
+    <div><h1>{{ title }}</h1></div>
+    <div class="actions">
+      {% if kiosk_mode == "central" %}
+        <a class="button button-secondary" href="{% url 'central-kiosk-home' %}">Zurück zum Kiosk</a>
+      {% elif kiosk_mode %}
+        <a class="button button-secondary" href="{% url 'kiosk-home' %}">Zurück zum Kiosk</a>
+      {% elif user|can_manage_users %}
+        <a class="button button-secondary" href="{% url 'legal-page-settings' %}">Rechtstexte verwalten</a>
+      {% endif %}
+    </div>
+  </div>
+  {% if has_legal_text %}
+    <section class="panel legal-page-content" aria-label="{{ title }}">
+      <div class="legal-page-text">{{ legal_text }}</div>
+    </section>
+  {% else %}
+    <section class="panel stack" aria-label="{{ title }}">
+      <h2>Diese Seite ist noch nicht veröffentlicht</h2>
+      <p>Der globale Administrator hat noch keinen Inhalt für diese Seite hinterlegt.</p>
+    </section>
+  {% endif %}
+{% endblock %}
