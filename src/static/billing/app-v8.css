@@ -3061,6 +3061,10 @@ input[placeholder="DD.MM.YYYY"] {
   .kiosk-page {
     padding-bottom: var(--mobile-bottom-nav-total-height);
   }
+
+  .kiosk-site-footer--mobile-nav {
+    padding-bottom: calc(var(--mobile-bottom-nav-total-height) + 24px);
+  }
 }
 
 .offline-page {

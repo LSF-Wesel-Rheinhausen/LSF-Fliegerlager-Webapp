@@ -22,3 +22,10 @@
 - Unabhängiges Review abgeschlossen. Abschließende Rechtsseiten-/PWA-Prüfung: 34 bestanden. Desktop-Kopfzeile mit 64 px und mobile Ansicht bei 390 px ohne Überlauf geprüft.
 
 Es wurden keine realen Betreiberangaben, Anbieter oder Rechtstexte ergänzt.
+
+## Review-Korrekturen
+
+- Rechtsseiten verwenden den gemeinsamen Kiosk-Kontext für passende PWA-Manifeste, Service Worker, Navigationslinks und zentralen Countdown.
+- Der Footer im angemeldeten privaten Kiosk hält auf Mobilgeräten Abstand zur festen Navigation einschließlich Safe Area.
+- Browserprüfungen warten auf den abgeschlossenen Admin-Login und prüfen beide Footer-Links an ihren tatsächlichen Klickpositionen oberhalb der mobilen Navigation.
+- Prüfung: 34 gezielte Python-Tests und 6 Browsertests in Chromium, Firefox und WebKit bestanden. Ruff, Formatierung, Django, Migrationsabgleich und mypy erfolgreich; unabhängiges Review einschließlich Testnachbesserung abgeschlossen. Die Komplettabnahme dieses Durchgangs erfolgt durch CI/CD.

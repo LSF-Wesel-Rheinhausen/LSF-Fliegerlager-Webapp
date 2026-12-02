@@ -65,7 +65,7 @@
       {% endfor %}
       {% block content %}{% endblock %}
     </main>
-    <footer class="site-footer kiosk-site-footer">
+    <footer class="site-footer kiosk-site-footer{% if participant and kiosk_mode == 'private' %} kiosk-site-footer--mobile-nav{% endif %}">
       <span>Built with love by Jan Sellerbeck 🦫</span>
       <nav aria-label="Rechtliches">
         {% if kiosk_mode == "central" %}

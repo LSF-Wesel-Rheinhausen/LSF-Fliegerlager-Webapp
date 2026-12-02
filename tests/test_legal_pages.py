@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from django.contrib.auth.models import Group
 from django.http import HttpResponse
@@ -128,6 +130,27 @@ def test_kiosk_legal_pages_require_valid_pin_access_and_render_shared_content(cl
     assert b"<script>alert('no')</script>" not in response.content
     assert "no-store" in response.headers["Cache-Control"]
     assert "private" in response.headers["Cache-Control"]
+    surface = "central" if mode == "central" else "kiosk"
+    assert response.context["pwa_surface"] == surface
+    assert response.context["pwa_manifest_url"] == reverse(f"pwa-manifest-{surface}")
+    worker_url = reverse(f"pwa-worker-{surface}")
+    assert response.context["pwa_worker_url"] == worker_url
+    expected_scope = "/central/kiosk/" if mode == "central" else "/kiosk/"
+    expected_start_url = expected_scope
+    assert response.context["pwa_worker_scope"] == expected_scope
+    assert f'data-pwa-scope="{expected_scope}"'.encode() in response.content
+    assert f'data-pwa-worker="{worker_url}"'.encode() in response.content
+    manifest_response = client.get(response.context["pwa_manifest_url"])
+    assert json.loads(manifest_response.content)["start_url"] == expected_start_url
+    worker_response = client.get(response.context["pwa_worker_url"])
+    assert worker_response["Service-Worker-Allowed"] == expected_scope
+    assert response.context["kiosk_urls"]["home"] == reverse(
+        "central-kiosk-home" if mode == "central" else "kiosk-home"
+    )
+    login_url = reverse("central-kiosk-login" if mode == "central" else "kiosk-login")
+    assert response.context["kiosk_urls"]["login"] == login_url
+    assert f'class="brand kiosk-brand" href="{login_url}"'.encode() in response.content
+    assert (b"data-kiosk-countdown-root" in response.content) is (mode == "central")
     assert response.context["kiosk_mode"] == mode
     assert CampKioskAccess.objects.get(pk=access.pk).generation == access.generation
 

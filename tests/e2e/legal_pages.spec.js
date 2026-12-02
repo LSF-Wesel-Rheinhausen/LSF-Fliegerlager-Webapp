@@ -7,6 +7,7 @@ async function setupFirstAdmin(page) {
     await page.locator("#id_username").fill("admin");
     await page.locator("#id_password").fill("strong-test-pass-123");
     await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+    await expect(page).toHaveURL(/\/camps\/$/);
     return;
   }
   await page.locator("#id_username").fill("admin");
@@ -14,6 +15,7 @@ async function setupFirstAdmin(page) {
   await page.locator("#id_password1").fill("strong-test-pass-123");
   await page.locator("#id_password2").fill("strong-test-pass-123");
   await page.getByRole("button", { name: "Admin anlegen" }).click();
+  await expect(page).toHaveURL(/\/camps\/$/);
 }
 
 async function createCampAndParticipant(page) {
@@ -146,6 +148,34 @@ test("private and central kiosk menus link to the same protected legal pages", a
     await expect(page).toHaveURL(/\/kiosk\/legal\/impressum\/$/);
     await expect(page.locator(".legal-page-text")).toHaveText("Gemeinsamer globaler Rechtstext");
   }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/kiosk/");
+  await expect(page.locator(".kiosk-mobile-bottom-nav")).toBeVisible();
+  await expect(page.locator(".kiosk-site-footer")).toHaveClass(/kiosk-site-footer--mobile-nav/);
+  const footerLinks = page.locator(".kiosk-site-footer nav a");
+  await expect(footerLinks).toHaveCount(2);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const footerHitTargets = await footerLinks.evaluateAll((links) => {
+    const bottomNav = document.querySelector(".kiosk-mobile-bottom-nav").getBoundingClientRect();
+    return links.map((link) => {
+      const rect = link.getBoundingClientRect();
+      const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return {
+        clickable: target === link || link.contains(target),
+        aboveBottomNav: rect.bottom <= bottomNav.top,
+      };
+    });
+  });
+  expect(footerHitTargets).toEqual([
+    { clickable: true, aboveBottomNav: true },
+    { clickable: true, aboveBottomNav: true },
+  ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  const privacyLink = footerLinks.nth(1);
+  const privacyBox = await privacyLink.boundingBox();
+  await page.mouse.click(privacyBox.x + privacyBox.width / 2, privacyBox.y + privacyBox.height / 2);
+  await expect(page).toHaveURL(/\/kiosk\/legal\/datenschutz\/$/);
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await openKiosk(page, "/central/kiosk/login/");
