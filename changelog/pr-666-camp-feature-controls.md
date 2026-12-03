@@ -28,3 +28,9 @@ Ergänzt pro Lager steuerbare Teilnehmerfunktionen mit sicherem Katalog, lesbare
 - Erhöht den PWA-Cachestand auf 48 (Kiosk 49), da dieser Branch CSS-Assets gegenüber main ändert.
 - Ordnet die Funktionsschalter-Migration als `0084` hinter der Rechtstext-Migration `0083` aus #668 ein.
 - Geprüft: 7 gezielte Transaktionsfälle und 4 Migrations-/PWA-Fälle erfolgreich; weitere 150 Tests im fokussierten Vorlauf bestanden. Die sechs dort fehlgeschlagenen neuen Fälle wurden nach Korrektur ihres Datums-/Routing-Testaufbaus erfolgreich gezielt nachgeprüft. Ruff, Formatierung, Django, Migrationsabgleich und mypy grün; unabhängiges Review ohne Blocker. Die vollständige Abnahme des kombinierten Stands übernimmt CI/CD.
+
+## Abschließende Korrekturen
+
+- Prüft die Partnersperre nach dem Camp-Lock erneut für Einladungen und Annahmen. Ablehnen und Widerrufen bleiben auch bei deaktivierter Partnerfunktion möglich.
+- Verwendet im Rechtstext-Browserfall die eindeutige ID des Camp-Enddatums statt des doppeldeutigen Labels „Ende“.
+- Geprüft: 6 gezielte Python-Fälle für Einladung, Annahme, Ablehnung und Widerruf sowie 6 Rechtstext-Browserfälle in Chromium, Firefox und WebKit ohne Wiederholungen bestanden. Ruff, Formatierung, JavaScript-Syntax, Django und mypy grün. Vollständige Abnahme des neuen Heads durch CI/CD.

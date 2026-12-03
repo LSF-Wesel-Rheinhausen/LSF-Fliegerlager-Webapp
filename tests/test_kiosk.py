@@ -17,6 +17,7 @@ from billing.kiosk_access import (
     KIOSK_PIN_SETUP_SESSION_KEY,
 )
 from billing.models import (
+    CampFeatureOverride,
     Charge,
     Expense,
     KioskActionAuditLog,
@@ -3502,6 +3503,84 @@ def test_kiosk_booking_link_invite_accept_revoke_flow(kiosk_client):
         KioskActionAuditLog.Action.LINK_ACCEPTED,
         KioskActionAuditLog.Action.LINK_REVOKED,
     ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kiosk_mode", ["private", "central"])
+@pytest.mark.parametrize("action", ["booking_link_invite", "booking_link_accept"])
+def test_booking_link_mutations_recheck_partner_feature_after_camp_lock(kiosk_client, monkeypatch, kiosk_mode, action):
+    camp = CampFactory()
+    inviter = ParticipantFactory(camp=camp)
+    invitee = ParticipantFactory(camp=camp)
+    link = None
+    if action == "booking_link_accept":
+        link = ParticipantBookingLink.objects.create(inviter=inviter, invitee=invitee)
+    actor = inviter if action == "booking_link_invite" else invitee
+    session = kiosk_client.session
+    authenticate_kiosk_session(session, actor)
+    session.save()
+    route = "central-kiosk-partner-activity" if kiosk_mode == "central" else "kiosk-partner-activity"
+
+    from billing import views
+
+    original_lock = views._lock_booking_link_participant_pair
+
+    def disable_feature_after_lock(participant, target):
+        result = original_lock(participant, target)
+        CampFeatureOverride.objects.update_or_create(
+            camp=camp,
+            feature_id="partners",
+            defaults={"enabled": False},
+        )
+        return result
+
+    monkeypatch.setattr(views, "_lock_booking_link_participant_pair", disable_feature_after_lock)
+    data = {"action": action}
+    if action == "booking_link_invite":
+        data["link-participant"] = invitee.pk
+    else:
+        data["booking_link_id"] = link.pk
+
+    response = kiosk_client.post(reverse(route), data)
+
+    assert response.status_code == 403
+    assert ParticipantBookingLink.objects.filter(inviter__camp=camp).count() == (1 if link else 0)
+    if link:
+        link.refresh_from_db()
+        assert link.status == ParticipantBookingLink.Status.PENDING
+
+
+@pytest.mark.django_db
+def test_booking_link_decline_and_revoke_remain_available_when_partners_disabled(kiosk_client):
+    camp = CampFactory()
+    inviter = ParticipantFactory(camp=camp)
+    invitee = ParticipantFactory(camp=camp)
+    session = kiosk_client.session
+    authenticate_kiosk_session(session, invitee)
+    session.save()
+    pending = ParticipantBookingLink.objects.create(inviter=inviter, invitee=invitee)
+    CampFeatureOverride.objects.create(camp=camp, feature_id="partners", enabled=False)
+
+    response = kiosk_client.post(
+        reverse("kiosk-partner-activity"), {"action": "booking_link_decline", "booking_link_id": pending.pk}
+    )
+
+    assert response.status_code == 302
+    pending.refresh_from_db()
+    assert pending.status == ParticipantBookingLink.Status.DECLINED
+
+    accepted = ParticipantBookingLink.objects.create(
+        inviter=inviter, invitee=invitee, status=ParticipantBookingLink.Status.ACCEPTED
+    )
+    authenticate_kiosk_session(session, inviter)
+    session.save()
+    response = kiosk_client.post(
+        reverse("kiosk-partner-activity"), {"action": "booking_link_revoke", "booking_link_id": accepted.pk}
+    )
+
+    assert response.status_code == 302
+    accepted.refresh_from_db()
+    assert accepted.status == ParticipantBookingLink.Status.REVOKED
 
 
 @pytest.mark.django_db

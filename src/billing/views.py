@@ -3048,6 +3048,8 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                 booking_link = None
                 with transaction.atomic():
                     locked_camp, locked_pair_participants = _lock_booking_link_participant_pair(participant, invitee)
+                    if denied := _feature_denied(locked_camp, "partners"):
+                        return denied
                     locked_inviter = locked_pair_participants.get(participant.pk)
                     locked_invitee = locked_pair_participants.get(invitee.pk)
                     pair_is_active = (
@@ -3134,6 +3136,7 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                 "booking_link_revoke": "Partner-Vollmacht wurde widerrufen.",
             }
             booking_link = None
+            feature_denied_response: HttpResponseForbidden | None = None
             candidate_link = (
                 ParticipantBookingLink.objects.select_related("inviter", "invitee").filter(pk=link_id).first()
                 if link_id is not None
@@ -3151,6 +3154,8 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                         participant,
                         candidate_other_participant,
                     )
+                    if action == "booking_link_accept":
+                        feature_denied_response = _feature_denied(locked_camp, "partners")
                     if locked_pair_participants:
                         locked_participant = locked_pair_participants[participant.pk]
                         locked_other_participant = locked_pair_participants[candidate_other_participant.pk]
@@ -3190,6 +3195,7 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                                 and selected_link.inviter.camp_id == participant.camp_id
                                 and locked_camp.is_active
                                 and not locked_camp.is_post_camp()
+                                and (action != "booking_link_accept" or feature_denied_response is None)
                                 and locked_participant.archived_at is None
                                 and locked_other_participant.archived_at is None
                             )
@@ -3235,6 +3241,8 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
             if booking_link is not None:
                 messages.success(request, success_message_by_action[action])
                 return redirect(_kiosk_route(kiosk_mode, "partner-activity"))
+            if feature_denied_response is not None:
+                return feature_denied_response
             messages.error(request, "Partner-Vollmacht wurde nicht gefunden.")
 
     pending_invites = participant.received_booking_links.select_related("inviter").filter(
