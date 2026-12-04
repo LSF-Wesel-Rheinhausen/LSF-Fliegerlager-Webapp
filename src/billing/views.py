@@ -731,11 +731,14 @@ def _lock_kiosk_shift_identity(
     participant: Participant,
     family_member: ParticipantFamilyMember | None,
 ) -> tuple[Participant, ParticipantFamilyMember | None] | None:
-    """Lock the account and active Companion identity for one shift mutation."""
+    """Lock and revalidate the camp feature and identity for one shift mutation."""
+    locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+    if not feature_enabled(locked_camp, "shifts"):
+        raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
     locked_participant = (
         Participant.objects.select_for_update()
         .select_related("camp")
-        .filter(pk=participant.pk, camp__is_active=True, archived_at__isnull=True)
+        .filter(pk=participant.pk, camp=locked_camp, camp__is_active=True, archived_at__isnull=True)
         .first()
     )
     if locked_participant is None:

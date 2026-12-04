@@ -34,3 +34,9 @@ Ergänzt pro Lager steuerbare Teilnehmerfunktionen mit sicherem Katalog, lesbare
 - Prüft die Partnersperre nach dem Camp-Lock erneut für Einladungen und Annahmen. Ablehnen und Widerrufen bleiben auch bei deaktivierter Partnerfunktion möglich.
 - Verwendet im Rechtstext-Browserfall die eindeutige ID des Camp-Enddatums statt des doppeldeutigen Labels „Ende“.
 - Geprüft: 6 gezielte Python-Fälle für Einladung, Annahme, Ablehnung und Widerruf sowie 6 Rechtstext-Browserfälle in Chromium, Firefox und WebKit ohne Wiederholungen bestanden. Ruff, Formatierung, JavaScript-Syntax, Django und mypy grün. Vollständige Abnahme des neuen Heads durch CI/CD.
+
+## Dienstplan-Freigaben unter Lagersperre
+
+- Prüft die Dienstplan-Freigabe in der gemeinsamen Mutationssperre erneut, bevor Einzel-/Sammelanmeldung, Rücknahme, Tauschangebot oder Angebotswiderruf Zuordnungen verändern.
+- Zehn Regressionen für privaten und zentralen Kiosk prüfen unveränderte Zuordnungen und Audit-Einträge bei zwischenzeitlichem Abschalten.
+- Alle 48 Dienstplan-Tests einschließlich der zehn neuen Regressionen bestanden; Ruff, Formatprüfung, Django und mypy grün. Unabhängiges Review ohne Blocker. Die vollständige Abnahme des neuen Heads übernimmt CI/CD.
