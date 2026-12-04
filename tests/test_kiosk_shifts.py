@@ -6,7 +6,15 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 
-from billing.models import Camp, Participant, ParticipantFamilyMember, Shift, ShiftAssignment
+from billing.models import (
+    Camp,
+    CampFeatureOverride,
+    Participant,
+    ParticipantFamilyMember,
+    Shift,
+    ShiftAssignment,
+    ShiftAuditLog,
+)
 from tests.kiosk_helpers import authenticate_kiosk_session
 
 
@@ -95,6 +103,57 @@ def test_kiosk_can_signup_for_shift(logged_in_kiosk_client, active_camp):
     response = logged_in_kiosk_client.post(reverse("kiosk-shifts"), {"action": "signup", "shift_id": shift.pk})
     assert response.status_code == 302
     assert ShiftAssignment.objects.filter(shift=shift, participant=logged_in_kiosk_client.kiosk_user).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("action", ["signup", "bulk_signup", "retract", "offer", "revoke_offer"])
+@pytest.mark.parametrize("route_name", ["kiosk-shifts", "central-kiosk-shifts"])
+def test_shift_mutation_rechecks_feature_after_precheck(
+    logged_in_kiosk_client, active_camp, monkeypatch, action, route_name
+):
+    from billing import views
+
+    participant = logged_in_kiosk_client.kiosk_user
+    shift = Shift.objects.create(
+        camp=active_camp,
+        name="Feature race",
+        date=datetime.date.today() + datetime.timedelta(days=2),
+        required_slots=2,
+    )
+    assignment = None
+    if action in {"retract", "offer", "revoke_offer"}:
+        assignment = ShiftAssignment.objects.create(
+            shift=shift,
+            participant=participant,
+            offered_for_exchange=action == "revoke_offer",
+        )
+    audit_count = ShiftAuditLog.objects.count()
+    original_lock_identity = views._lock_kiosk_shift_identity
+
+    def disable_feature_then_lock(*args, **kwargs):
+        CampFeatureOverride.objects.update_or_create(
+            camp=active_camp,
+            feature_id="shifts",
+            defaults={"enabled": False},
+        )
+        return original_lock_identity(*args, **kwargs)
+
+    monkeypatch.setattr(views, "_lock_kiosk_shift_identity", disable_feature_then_lock)
+    logged_in_kiosk_client.raise_request_exception = False
+    payload = {"action": action, "shift_id": str(shift.pk)}
+    if action == "bulk_signup":
+        payload["shift_ids"] = [str(shift.pk)]
+
+    response = logged_in_kiosk_client.post(reverse(route_name), payload)
+
+    assert response.status_code == 403
+    if assignment is None:
+        assert not ShiftAssignment.objects.filter(shift=shift).exists()
+    else:
+        assignment.refresh_from_db()
+        assert assignment.offered_for_exchange == (action == "revoke_offer")
+        assert ShiftAssignment.objects.filter(shift=shift).count() == 1
+    assert ShiftAuditLog.objects.count() == audit_count
 
 
 @pytest.mark.django_db

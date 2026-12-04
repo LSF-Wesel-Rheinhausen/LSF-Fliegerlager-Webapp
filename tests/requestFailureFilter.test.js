@@ -23,7 +23,7 @@ test("keeps unrelated request failures visible", () => {
   assert.equal(
     isBenignPageRequestFailure({
       method: "GET",
-      url: "http://localhost:3102/static/billing/app-v8.css",
+      url: "http://localhost:3102/static/billing/unrelated.css",
       errorText: "NS_BINDING_ABORTED",
     }),
     false,
@@ -44,6 +44,46 @@ test("keeps unrelated request failures visible", () => {
     }),
     false,
   );
+});
+
+test("allows only traced Firefox navigation cancellations for app assets", () => {
+  const cancelledPaths = [
+    "/static/billing/pwa.js?v=3",
+    "/static/billing/app-v8.css",
+    "/static/billing/theme.js?v=2",
+  ];
+  for (const path of cancelledPaths) {
+    assert.equal(
+      isBenignPageRequestFailure({
+        method: "GET",
+        url: `http://localhost:3102${path}`,
+        errorText: "NS_BINDING_ABORTED",
+      }),
+      true,
+      path,
+    );
+  }
+
+  for (const details of [
+    { method: "GET", url: "http://localhost:3102/static/billing/app-v8.css", errorText: "DNS failure" },
+    {
+      method: "GET",
+      url: "http://localhost:3102/static/billing/app-v8.css?cache=1",
+      errorText: "NS_BINDING_ABORTED",
+    },
+    {
+      method: "POST",
+      url: "http://localhost:3102/static/billing/app-v8.css",
+      errorText: "NS_BINDING_ABORTED",
+    },
+    {
+      method: "GET",
+      url: "http://localhost:3102/static/billing/other.js",
+      errorText: "NS_BINDING_ABORTED",
+    },
+  ]) {
+    assert.equal(isBenignPageRequestFailure(details), false, JSON.stringify(details));
+  }
 });
 
 test("allows only known aborted failures for canonical PWA manifests", () => {

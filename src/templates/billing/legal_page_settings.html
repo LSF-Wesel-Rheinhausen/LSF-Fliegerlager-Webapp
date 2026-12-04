@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Impressum und Datenschutz{% endblock %}
+{% block content %}
+  <div class="toolbar">
+    <div>
+      <h1>Impressum und Datenschutz</h1>
+      <p>Pflegen Sie die globalen Rechtstexte als Klartext. Die Vorschau zeigt nur eingegebenen Text.</p>
+    </div>
+  </div>
+
+  <section class="panel stack">
+    <p class="legal-editor-notice">
+      Die Beispiele sind vollständig formuliert und beziehen sich auf die Fliegerlager-App. Übernehmen Sie jedes
+      Beispiel bei Bedarf in das jeweilige Feld, ergänzen Sie die markierten Betreiberangaben und prüfen Sie die
+      tatsächliche Konfiguration. Erst „Rechtstexte speichern und veröffentlichen“ macht Änderungen öffentlich.
+    </p>
+    {% if content.updated_at %}<p>Zuletzt geändert: <time datetime="{{ content.updated_at|date:'c' }}">{{ content.updated_at }}</time></p>{% endif %}
+    <form method="post" class="stack" data-legal-editor>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      <fieldset class="stack">
+        <legend>Impressum</legend>
+        {{ form.imprint_text.label_tag }}
+        {{ form.imprint_text }}
+        {{ form.imprint_text.errors }}
+        <div class="actions">
+          <button type="button" class="button button-secondary" data-legal-template="imprint">Impressum-Beispiel übernehmen</button>
+        </div>
+        <h3>Vorschau</h3>
+        <pre class="legal-preview" data-legal-preview="imprint">{{ content.imprint_text }}</pre>
+      </fieldset>
+
+      <fieldset class="stack">
+        <legend>Datenschutz</legend>
+        {{ form.privacy_text.label_tag }}
+        {{ form.privacy_text }}
+        {{ form.privacy_text.errors }}
+        <div class="actions">
+          <button type="button" class="button button-secondary" data-legal-template="privacy">Datenschutz-Beispiel übernehmen</button>
+        </div>
+        <h3>Vorschau</h3>
+        <pre class="legal-preview" data-legal-preview="privacy">{{ content.privacy_text }}</pre>
+      </fieldset>
+
+      <div class="form-actions">
+        <button type="submit">Rechtstexte speichern und veröffentlichen</button>
+      </div>
+    </form>
+  </section>
+
+  {{ imprint_template|json_script:"legal-imprint-template" }}
+  {{ privacy_template|json_script:"legal-privacy-template" }}
+  <script nonce="{{ request.csp_nonce }}">
+    (() => {
+      const fields = {
+        imprint: document.getElementById("id_imprint_text"),
+        privacy: document.getElementById("id_privacy_text"),
+      };
+      for (const [key, field] of Object.entries(fields)) {
+        const preview = document.querySelector(`[data-legal-preview="${key}"]`);
+        if (!field || !preview) continue;
+        field.addEventListener("input", () => { preview.textContent = field.value; });
+      }
+      document.querySelectorAll("[data-legal-template]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const key = button.dataset.legalTemplate;
+          const field = fields[key];
+          if (!field) return;
+          if (field.value.trim() && !window.confirm("Den aktuellen Text durch das Beispiel ersetzen?")) return;
+          const templateId = key === "imprint" ? "legal-imprint-template" : "legal-privacy-template";
+          field.value = JSON.parse(document.getElementById(templateId).textContent);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.focus();
+        });
+      });
+    })();
+  </script>
+{% endblock %}

@@ -443,6 +443,44 @@ body:has(.admin-shell) {
 .admin-shell .admin-form-panel input,
 .admin-shell .admin-form-panel select,
 .admin-shell .admin-form-panel textarea { max-width: 100%; }
+.admin-shell .camp-feature-controls {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.admin-shell .camp-feature-controls h2 { margin: 0; font-size: 1.1rem; }
+.admin-shell .camp-feature-controls__help { margin: .25rem 0 .75rem; color: var(--muted); }
+.admin-shell .camp-feature-toggle {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .35rem 0;
+  border-top: 1px solid var(--line);
+}
+.admin-shell .camp-feature-toggle > label {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  cursor: pointer;
+}
+.admin-shell .camp-feature-toggle input[type="checkbox"] {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  margin-left: auto;
+}
 .admin-shell .settings-table td label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .admin-shell .settings-table td input[type="number"] { width: min(11rem, 100%); min-width: 0; max-width: 100%; }
 .admin-shell .form-errors,
@@ -517,6 +555,31 @@ body:has(.admin-shell) .admin-global-menu__items {
 .admin-shell .camp-task-nav:not([open]) .camp-task-nav__groups,
 .admin-shell .participant-more-actions:not([open]) .participant-more-actions__menu,
 body:has(.admin-shell) .admin-global-menu:not([open]) .admin-global-menu__items { display: none; }
+body:has(.admin-shell) .admin-legal-menu { display: none; position: relative; min-width: 0; }
+body:has(.admin-shell) .admin-legal-menu:not([open]) > div { display: none; }
+body:has(.admin-shell) .admin-legal-menu[open] > div {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + .25rem);
+  left: 0;
+  display: grid;
+  width: max-content;
+  min-width: 12rem;
+  max-width: min(90vw, 20rem);
+  gap: .25rem;
+  box-sizing: border-box;
+  padding: .5rem;
+  border: 1px solid var(--admin-line);
+  border-radius: var(--admin-radius);
+  background: var(--admin-surface);
+  box-shadow: 0 8px 24px rgb(24 34 48 / .16);
+}
+body:has(.admin-shell) .admin-legal-menu[open] .nav-link {
+  max-width: 100%;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* Django technical administration shares the same blue, neutral and contrast tokens. */
 body.admin-redesign-root {
@@ -814,6 +877,7 @@ body.admin-redesign-root :focus-visible { outline: 3px solid var(--primary); out
   body:has(.admin-shell) .admin-brand__copy { max-width: 13rem; min-width: 0; }
   body:has(.admin-shell) .admin-topbar > nav { display: flex; flex: 1 0 100%; width: 100%; align-items: flex-start; gap: .5rem; }
   body:has(.admin-shell) .admin-global-menu { flex: 1; min-width: 0; }
+  body:has(.admin-shell) .admin-legal-menu { display: block; }
   body:has(.admin-shell) .admin-global-menu > summary { display: flex; width: fit-content; max-width: 100%; }
   body:has(.admin-shell) .admin-global-menu__items { display: none; }
   body:has(.admin-shell) .admin-global-menu[open] .admin-global-menu__items {
@@ -831,6 +895,18 @@ body.admin-redesign-root :focus-visible { outline: 3px solid var(--primary); out
     border-radius: var(--admin-radius);
     background: var(--admin-surface);
     box-shadow: 0 8px 24px rgb(24 34 48 / .16);
+  }
+  body:has(.admin-shell) .admin-legal-menu[open] > div {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin-top: .25rem;
+    padding: 0 .25rem .5rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
   body:has(.admin-shell) .admin-global-menu__items .nav-link,
   body:has(.admin-shell) .admin-global-menu__items .nav-user-group .button { width: 100%; justify-content: flex-start; }

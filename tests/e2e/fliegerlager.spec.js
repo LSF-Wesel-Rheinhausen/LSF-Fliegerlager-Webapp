@@ -332,7 +332,7 @@ async function setupFirstAdmin(page) {
 async function logout(page) {
   const globalMenu = page.locator(".admin-global-menu");
   if (await globalMenu.count() && !(await globalMenu.evaluate(menu => menu.open))) {
-    await globalMenu.locator("summary").click();
+    await globalMenu.locator(":scope > summary").click();
   }
   await page.getByRole("button", { name: "Abmelden" }).click();
 }
@@ -356,7 +356,7 @@ async function createCamp(page, name = "Sommerlager", startOffsetDays = 2, durat
   await page.getByLabel("Name").fill(campName);
   await page.getByLabel("Jahr").fill(campYear(startDate));
   await page.getByLabel("Beginn").fill(dateInputValue(startDate));
-  await page.getByLabel("Ende").fill(dateInputValue(endDate));
+  await page.getByLabel(/^Ende:?$/).fill(dateInputValue(endDate));
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByRole("heading", { name: "Übersicht" })).toBeVisible();
   await expect(page.getByText(campName).first()).toBeVisible();
@@ -462,7 +462,7 @@ test("Mobile touch targets follow the 780px portrait breakpoint", async ({ page 
       page.getByLabel("Name"),
       page.getByLabel("Jahr"),
       page.getByLabel("Beginn"),
-      page.getByLabel("Ende"),
+      page.getByLabel(/^Ende:?$/),
       page.getByRole("button", { name: "Speichern" }),
     ];
     const heights = await Promise.all(
@@ -672,7 +672,7 @@ test("Admin configures and centrally revokes every camp kiosk access", async ({ 
   await expect(page.getByRole("heading", { name: "Lager-PIN eingeben" })).toBeVisible();
 });
 
-test("Pre-camp kiosk stays compact and exposes only preparation areas", async ({ page }) => {
+test("Pre-camp kiosk stays compact and exposes preparation areas with check-in", async ({ page }) => {
   await setupFirstAdmin(page);
   await createCamp(page, "Vorlager", 2, 4);
   await createParticipant(page, "Ada", "Lovelace", "", "1234");
@@ -696,7 +696,8 @@ test("Pre-camp kiosk stays compact and exposes only preparation areas", async ({
 
   await expect(page.locator("[data-pre-camp-overview]")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
-  await expect(page.locator("[data-kiosk-card]")).toHaveCount(0);
+  await expect(page.locator('[data-kiosk-card="check-in"]')).toBeVisible();
+  await expect(page.locator("[data-kiosk-card]")).toHaveCount(1);
   await page.getByRole("button", { name: /Weitere Bereiche öffnen/ }).or(page.locator(".kiosk-mobile-bottom-nav").getByRole("link", { name: "Mehr" })).click();
   const menu = page.locator("dialog#kiosk-menu-dialog");
   await expect(menu.getByRole("button", { name: /Familie/ })).toBeVisible();
@@ -2000,7 +2001,7 @@ test("Kiosk masonry and expense cards stay responsive and accessible", async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   const globalMenu = page.locator(".admin-global-menu");
   await expect(globalMenu).not.toHaveAttribute("open", "");
-  await expect(globalMenu.locator("summary")).toBeVisible();
+  await expect(globalMenu.locator(":scope > summary")).toBeVisible();
   const mobileHeaderHeight = await page.locator("header.topbar").evaluate(header => header.getBoundingClientRect().height);
   expect(mobileHeaderHeight, "Mobile Kopfzeile mit geschlossenem Verwaltungsmenü bleibt kompakt").toBeLessThanOrEqual(160);
   await assertNoUnexpectedOverflow(page);
