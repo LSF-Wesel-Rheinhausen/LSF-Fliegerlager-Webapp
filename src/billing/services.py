@@ -104,8 +104,12 @@ def add_shift_assignment(
     if not is_admin(changed_by):
         raise ValidationError("Nur Administratoren dürfen Dienstbesetzungen verändern.")
 
+    shift_camp_id = Shift.objects.filter(pk=shift_id).values_list("camp_id", flat=True).get()
+    Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=shift_camp_id)
     participant, family_member = _lock_shift_assignment_identity(identity_token)
     shift = Shift.objects.select_for_update().select_related("camp").get(pk=shift_id)
+    if shift.camp_id != shift_camp_id:
+        raise ValidationError("Der Dienst wurde zwischenzeitlich geändert. Bitte lade die Seite neu.")
     if shift.assignment_revision != expected_revision:
         raise ValidationError("Die Dienstbesetzung wurde zwischenzeitlich geändert. Bitte lade die Seite neu.")
     if participant.camp_id != shift.camp_id:
@@ -162,11 +166,12 @@ def remove_shift_assignment(
     if not is_admin(changed_by):
         raise ValidationError("Nur Administratoren dürfen Dienstbesetzungen verändern.")
 
-    participant_id, family_member_id = (
+    participant_id, family_member_id, shift_camp_id = (
         ShiftAssignment.objects.filter(pk=assignment_id, shift_id=shift_id)
-        .values_list("participant_id", "family_member_id")
+        .values_list("participant_id", "family_member_id", "shift__camp_id")
         .get()
     )
+    Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=shift_camp_id)
     participant = Participant.objects.select_for_update().get(pk=participant_id)
     family_member = None
     if family_member_id is not None:
@@ -175,6 +180,8 @@ def remove_shift_assignment(
             guardian_id=participant.pk,
         )
     shift = Shift.objects.select_for_update().select_related("camp").get(pk=shift_id)
+    if shift.camp_id != shift_camp_id:
+        raise ValidationError("Der Dienst wurde zwischenzeitlich geändert. Bitte lade die Seite neu.")
     assignment = (
         ShiftAssignment.objects.select_for_update(of=("self",))
         .select_related("participant", "family_member")

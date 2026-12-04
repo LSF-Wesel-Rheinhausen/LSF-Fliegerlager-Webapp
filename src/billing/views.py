@@ -5528,8 +5528,11 @@ def kiosk_shared_expense_request(request, kiosk_mode="private"):
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
+                locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+                if denied := _feature_denied(locked_camp, "expenses"):
+                    return denied
                 expense = form.save(commit=False)
-                expense.camp = participant.camp
+                expense.camp = locked_camp
                 expense.participant = participant
                 expense.reimbursable = True
                 save_expense(expense)

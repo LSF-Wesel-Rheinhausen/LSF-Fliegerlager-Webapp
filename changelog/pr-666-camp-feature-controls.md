@@ -40,3 +40,9 @@ Ergänzt pro Lager steuerbare Teilnehmerfunktionen mit sicherem Katalog, lesbare
 - Prüft die Dienstplan-Freigabe in der gemeinsamen Mutationssperre erneut, bevor Einzel-/Sammelanmeldung, Rücknahme, Tauschangebot oder Angebotswiderruf Zuordnungen verändern.
 - Zehn Regressionen für privaten und zentralen Kiosk prüfen unveränderte Zuordnungen und Audit-Einträge bei zwischenzeitlichem Abschalten.
 - Alle 48 Dienstplan-Tests einschließlich der zehn neuen Regressionen bestanden; Ruff, Formatprüfung, Django und mypy grün. Unabhängiges Review ohne Blocker. Die vollständige Abnahme des neuen Heads übernimmt CI/CD.
+
+## Weitere Review-Korrekturen
+
+- Prüft Profil- und Auslagenfreigaben erneut unter der Lagersperre, bevor Änderungen gespeichert oder Benachrichtigungen geplant werden.
+- Sperrt bei administrativen Dienstzuweisungen zuerst das Lager und danach Teilnehmer und Dienst, passend zur Kiosk-Sperrreihenfolge.
+- Regressionen decken zwischenzeitlich deaktivierte Funktionen sowie die Camp-first-Reihenfolge beim Hinzufügen und Entfernen ab.

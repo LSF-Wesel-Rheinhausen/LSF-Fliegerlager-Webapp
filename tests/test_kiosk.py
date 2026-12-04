@@ -1177,6 +1177,39 @@ def test_kiosk_shared_expense_upload_storage_failure_is_a_form_error(kiosk_clien
 
 
 @pytest.mark.django_db
+def test_shared_expense_rechecks_feature_under_camp_lock_before_save_or_notification(kiosk_client, monkeypatch):
+    camp = CampFactory()
+    participant = ParticipantFactory(camp=camp)
+    session = kiosk_client.session
+    authenticate_kiosk_session(session, participant)
+    session.save()
+    calls = 0
+    notifications = []
+
+    def disable_after_lock(locked_camp, feature_id):
+        nonlocal calls
+        calls += 1
+        return calls == 1
+
+    monkeypatch.setattr("billing.views.feature_enabled", disable_after_lock)
+    monkeypatch.setattr("billing.views.notify_expense_submitted", notifications.append)
+
+    response = kiosk_client.post(
+        reverse("kiosk-shared-expense-request"),
+        {
+            "category": "Verbrauchsmaterial",
+            "description": "Schrauben",
+            "amount": "12.50",
+            "paid_on": "2026-07-01",
+        },
+    )
+
+    assert response.status_code == 403
+    assert not Expense.objects.filter(participant=participant, description="Schrauben").exists()
+    assert notifications == []
+
+
+@pytest.mark.django_db
 def test_kiosk_shared_expense_upload_shows_receipt_link_and_serves_file(kiosk_client):
     camp = CampFactory()
     participant = ParticipantFactory(camp=camp, first_name="Ada", last_name="Lovelace")

@@ -10,12 +10,11 @@ from django.shortcuts import redirect, render
 
 from .feature_controls import feature_enabled
 from .kiosk_access import KIOSK_FAMILY_MEMBER_SESSION_KEY, clear_kiosk_identity_session
-from .models import KioskActionAuditLog, Participant, ParticipantFamilyMember
+from .models import Camp, KioskActionAuditLog, Participant, ParticipantFamilyMember
 from .profile_forms import ParticipantFamilyMemberProfileForm, ParticipantProfileForm
 from .services import create_kiosk_action_audit_log, participant_profile_subsidies
 from .views import (
     _activate_kiosk_mode,
-    _feature_denied,
     _kiosk_context,
     _kiosk_family_member,
     _kiosk_participant,
@@ -91,16 +90,18 @@ def kiosk_profile(request: HttpRequest, participant_id: int, kiosk_mode: str = "
         return redirect(_kiosk_route(kiosk_mode, "login"))
     actor, actor_family_member = identity
     profile_editable = feature_enabled(actor.camp, "profile")
-    if request.method == "POST" and (denied := _feature_denied(actor.camp, "profile")):
-        return denied
     if actor_family_member is not None or actor.pk != participant_id:
         return HttpResponseForbidden("Dieses Profil darf nicht bearbeitet werden.")
 
     with transaction.atomic():
+        locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=actor.camp_id)
+        profile_editable = feature_enabled(locked_camp, "profile")
+        if request.method == "POST" and not profile_editable:
+            return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
         participant = (
             Participant.objects.select_for_update()
             .select_related("camp")
-            .filter(pk=actor.pk, camp__is_active=True, archived_at__isnull=True)
+            .filter(pk=actor.pk, camp=locked_camp, camp__is_active=True, archived_at__isnull=True)
             .first()
         )
         if participant is None:
@@ -165,10 +166,15 @@ def kiosk_family_member_profile(
         return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
 
     with transaction.atomic():
+        locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=actor.camp_id)
+        profile_editable = feature_enabled(locked_camp, "profile")
+        family_editable = feature_enabled(locked_camp, "family")
+        if request.method == "POST" and not (profile_editable and family_editable):
+            return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
         locked_actor = (
             Participant.objects.select_for_update()
             .select_related("camp")
-            .filter(pk=actor.pk, camp__is_active=True, archived_at__isnull=True)
+            .filter(pk=actor.pk, camp=locked_camp, camp__is_active=True, archived_at__isnull=True)
             .first()
         )
         if locked_actor is None:

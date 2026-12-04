@@ -169,7 +169,7 @@ def test_admin_adds_registered_participant_atomically_with_audit_and_revision():
 
 
 @pytest.mark.django_db
-def test_admin_add_locks_participant_before_shift_like_kiosk_signup(monkeypatch):
+def test_admin_add_locks_camp_before_participant_and_shift(monkeypatch):
     camp = CampFactory()
     participant = ParticipantFactory(camp=camp, status=Participant.Status.ACTIVE)
     shift = Shift.objects.create(
@@ -196,6 +196,8 @@ def test_admin_add_locks_participant_before_shift_like_kiosk_signup(monkeypatch)
         changed_by=SuperUserFactory(),
     )
 
+    assert models.Camp in locked_models
+    assert locked_models.index(models.Camp) < locked_models.index(Participant)
     assert locked_models.index(Participant) < locked_models.index(Shift)
 
 
@@ -232,6 +234,7 @@ def test_admin_add_locks_guardian_and_companion_before_shift_like_kiosk_signup(m
         changed_by=SuperUserFactory(),
     )
 
+    assert locked_models.index(models.Camp) < locked_models.index(Participant)
     assert locked_models.index(Participant) < locked_models.index(ParticipantFamilyMember)
     assert locked_models.index(ParticipantFamilyMember) < locked_models.index(Shift)
 
@@ -296,6 +299,39 @@ def test_admin_removes_assignment_with_audit_and_revision():
     assert audit_log.identity_reference_snapshot == f"participant:{participant.pk}"
     assert audit_log.before == {"assignment_revision": 5, "assigned_count": 1}
     assert audit_log.after == {"assignment_revision": 6, "assigned_count": 0}
+
+
+@pytest.mark.django_db
+def test_admin_remove_locks_camp_before_participant_and_shift(monkeypatch):
+    camp = CampFactory()
+    participant = ParticipantFactory(camp=camp, status=Participant.Status.ACTIVE)
+    shift = Shift.objects.create(
+        camp=camp,
+        name="Gemeinsame Lockreihenfolge",
+        date=timezone.localdate() + datetime.timedelta(days=1),
+        assignment_revision=1,
+    )
+    assignment = ShiftAssignment.objects.create(shift=shift, participant=participant)
+    original_fetch_all = QuerySet._fetch_all
+    locked_models = []
+
+    def capture_select_for_update(queryset):
+        if queryset._result_cache is None and queryset.query.select_for_update:
+            locked_models.append(queryset.model)
+        original_fetch_all(queryset)
+
+    monkeypatch.setattr(QuerySet, "_fetch_all", capture_select_for_update)
+
+    services.remove_shift_assignment(
+        shift_id=shift.pk,
+        assignment_id=assignment.pk,
+        expected_revision=2,
+        confirm_historical=False,
+        changed_by=SuperUserFactory(),
+    )
+
+    assert locked_models.index(models.Camp) < locked_models.index(Participant)
+    assert locked_models.index(Participant) < locked_models.index(Shift)
 
 
 @pytest.mark.django_db
