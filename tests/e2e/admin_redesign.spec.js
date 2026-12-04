@@ -48,7 +48,7 @@ test("camp task menu is keyboard accessible on mobile and becomes a desktop side
   const primaryAction = await page.getByRole("link", { name: "Teilnehmer anlegen", exact: true }).boundingBox();
   expect(primaryAction.y - heading.y - heading.height, "Die Hauptaktion folgt mobil unmittelbar auf den Titel").toBeLessThanOrEqual(100);
   const globalMenu = page.locator(".admin-global-menu");
-  const globalSummary = globalMenu.locator("summary");
+  const globalSummary = globalMenu.locator(":scope > summary");
   await expect(globalSummary).toBeVisible();
   await expect(globalMenu).not.toHaveAttribute("open", "");
   await globalSummary.focus();

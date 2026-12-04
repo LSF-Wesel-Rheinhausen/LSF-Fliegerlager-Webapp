@@ -156,7 +156,7 @@ def test_pull_request_target_semantic_action_has_no_checkout_or_run_step() -> No
     job = dict(dict(workflow["jobs"])["main"])
     assert dict(workflow["permissions"]) == {"pull-requests": "read"}
     steps = list(job["steps"])
-    assert _uses_values(job) == ["amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50"]
+    assert _uses_values(job) == ["amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5"]
     assert len(steps) == 1
     for step in steps:
         assert "run" not in step

@@ -53,6 +53,7 @@ from .exporters import (
     settlement_run_workbook_response,
     settlement_snapshot_pdf_response,
 )
+from .feature_controls import feature_enabled, feature_states
 from .forms import (
     CampFlatRateSettingsForm,
     CampForm,
@@ -109,6 +110,7 @@ from .models import (
     AttendanceDay,
     BookingAuditLog,
     Camp,
+    CampFeatureOverride,
     Charge,
     DailySettlementBackupLog,
     DailySettlementBackupSettings,
@@ -661,11 +663,12 @@ def _activate_kiosk_mode(request: HttpRequest, kiosk_mode: str) -> None:
         request.session.set_expiry(120)
 
 
-def _kiosk_context(kiosk_mode: str) -> dict[str, Any]:
+def _kiosk_context(kiosk_mode: str, *, camp: Camp | None = None) -> dict[str, Any]:
     """Return shared routing, session, and PWA context for kiosk templates."""
     central = kiosk_mode == "central"
     return {
         "kiosk_mode": kiosk_mode,
+        "kiosk_features": feature_states(camp) if camp is not None else {},
         "kiosk_autologout": central,
         "kiosk_urls": {
             "home": reverse(_kiosk_route(kiosk_mode, "home")),
@@ -677,6 +680,13 @@ def _kiosk_context(kiosk_mode: str) -> dict[str, Any]:
         },
         **pwa_template_context("central" if central else "kiosk"),
     }
+
+
+def _feature_denied(camp: Camp, feature_id: str) -> HttpResponseForbidden | None:
+    """Return a consistent denial response when a participant feature is disabled."""
+    if feature_enabled(camp, feature_id):
+        return None
+    return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
 
 
 def _notify_shift_exchange_by_id(
@@ -721,11 +731,14 @@ def _lock_kiosk_shift_identity(
     participant: Participant,
     family_member: ParticipantFamilyMember | None,
 ) -> tuple[Participant, ParticipantFamilyMember | None] | None:
-    """Lock the account and active Companion identity for one shift mutation."""
+    """Lock and revalidate the camp feature and identity for one shift mutation."""
+    locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+    if not feature_enabled(locked_camp, "shifts"):
+        raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
     locked_participant = (
         Participant.objects.select_for_update()
         .select_related("camp")
-        .filter(pk=participant.pk, camp__is_active=True, archived_at__isnull=True)
+        .filter(pk=participant.pk, camp=locked_camp, camp__is_active=True, archived_at__isnull=True)
         .first()
     )
     if locked_participant is None:
@@ -2599,7 +2612,7 @@ def _render_kiosk_login(
             "is_pre_camp": is_pre_camp,
             "is_post_camp": is_post_camp,
             "days_until_start": days_until_start,
-            **_kiosk_context(kiosk_mode),
+            **_kiosk_context(kiosk_mode, camp=camp),
             "kiosk_autologout": False,
         },
         status=status,
@@ -2643,6 +2656,8 @@ def kiosk_self_register(request, kiosk_mode="private"):
     if not camp:
         messages.error(request, "Derzeit ist kein aktives Fliegerlager konfiguriert.")
         return redirect(_kiosk_route(kiosk_mode, "login"))
+    if denied := _feature_denied(camp, "self_registration"):
+        return denied
     if camp.is_post_camp():
         messages.error(request, "Das Lager ist beendet. Eine Registrierung ist nicht mehr möglich.")
         return redirect(_kiosk_route(kiosk_mode, "login"))
@@ -2675,8 +2690,20 @@ def kiosk_self_register(request, kiosk_mode="private"):
             return redirect(_kiosk_route(kiosk_mode, "login"))
 
         with transaction.atomic():
+            locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=camp.pk)
+            if not feature_enabled(locked_camp, "self_registration"):
+                return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+            if Participant.objects.filter(
+                camp=locked_camp, first_name__iexact=first_name, last_name__iexact=last_name
+            ).exists():
+                messages.error(
+                    request,
+                    f"Ein Teilnehmer mit dem Namen '{first_name} {last_name}' "
+                    "existiert bereits in diesem Fliegerlager.",
+                )
+                return redirect(_kiosk_route(kiosk_mode, "login"))
             participant = form.save(commit=False)
-            participant.camp = camp
+            participant.camp = locked_camp
             participant.status = Participant.Status.PENDING_APPROVAL
             participant.save()
             participant.pin.set_pin(form.cleaned_data["pin"])
@@ -2842,7 +2869,7 @@ def _lock_accepted_booking_links(
     }
     if not dependencies_locked:
         expected_participant_ids = {participant.pk, *target_ids}
-        _locked_camp, locked_participants, locked_family_members = _lock_booking_authorization_dependencies(
+        locked_camp, locked_participants, locked_family_members = _lock_booking_authorization_dependencies(
             [participant, *targets_by_id.values()],
             family_members_by_id.values(),
             camp=participant.camp,
@@ -2851,6 +2878,10 @@ def _lock_accepted_booking_links(
             family_members_by_id
         ):
             raise PermissionDenied("Die Partner-Vollmacht ist nicht mehr aktiv.")
+    else:
+        locked_camp = participant.camp
+    if target_ids and not feature_enabled(locked_camp, "partners"):
+        raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
     if not target_ids:
         return {}
     booking_links = list(
@@ -2903,6 +2934,15 @@ def _linked_booking_participants(participant):
             archived_at__isnull=True,
         )
         .exclude(pk=participant.pk)
+        .filter(
+            ~Exists(
+                CampFeatureOverride.objects.filter(
+                    camp_id=OuterRef("camp_id"),
+                    feature_id="partners",
+                    enabled=False,
+                )
+            )
+        )
         .select_related("camp")
         .distinct()
         .prefetch_related(
@@ -3009,6 +3049,9 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
             return HttpResponseForbidden("Nur Hauptteilnehmer dürfen Partner-Vollmachten verwalten.")
 
         action = request.POST.get("action")
+        if action in {"booking_link_invite", "booking_link_accept"}:
+            if denied := _feature_denied(participant.camp, "partners"):
+                return denied
         if participant.camp.is_post_camp() and action != "booking_link_revoke":
             messages.error(request, "Das Lager ist beendet. Neue Partner-Vollmachten sind nicht mehr möglich.")
             return redirect(_kiosk_route(kiosk_mode, "partner-activity"))
@@ -3020,6 +3063,8 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                 booking_link = None
                 with transaction.atomic():
                     locked_camp, locked_pair_participants = _lock_booking_link_participant_pair(participant, invitee)
+                    if denied := _feature_denied(locked_camp, "partners"):
+                        return denied
                     locked_inviter = locked_pair_participants.get(participant.pk)
                     locked_invitee = locked_pair_participants.get(invitee.pk)
                     pair_is_active = (
@@ -3106,6 +3151,7 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                 "booking_link_revoke": "Partner-Vollmacht wurde widerrufen.",
             }
             booking_link = None
+            feature_denied_response: HttpResponseForbidden | None = None
             candidate_link = (
                 ParticipantBookingLink.objects.select_related("inviter", "invitee").filter(pk=link_id).first()
                 if link_id is not None
@@ -3123,6 +3169,8 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                         participant,
                         candidate_other_participant,
                     )
+                    if action == "booking_link_accept":
+                        feature_denied_response = _feature_denied(locked_camp, "partners")
                     if locked_pair_participants:
                         locked_participant = locked_pair_participants[participant.pk]
                         locked_other_participant = locked_pair_participants[candidate_other_participant.pk]
@@ -3162,6 +3210,7 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
                                 and selected_link.inviter.camp_id == participant.camp_id
                                 and locked_camp.is_active
                                 and not locked_camp.is_post_camp()
+                                and (action != "booking_link_accept" or feature_denied_response is None)
                                 and locked_participant.archived_at is None
                                 and locked_other_participant.archived_at is None
                             )
@@ -3207,6 +3256,8 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
             if booking_link is not None:
                 messages.success(request, success_message_by_action[action])
                 return redirect(_kiosk_route(kiosk_mode, "partner-activity"))
+            if feature_denied_response is not None:
+                return feature_denied_response
             messages.error(request, "Partner-Vollmacht wurde nicht gefunden.")
 
     pending_invites = participant.received_booking_links.select_related("inviter").filter(
@@ -3292,7 +3343,7 @@ def kiosk_partner_activity(request, kiosk_mode="private"):
             "activity_logs": activity_logs,
             "is_pre_camp": participant.camp.is_pre_camp(),
             "is_post_camp": participant.camp.is_post_camp(),
-            **_kiosk_context(kiosk_mode),
+            **_kiosk_context(kiosk_mode, camp=participant.camp),
         },
     )
 
@@ -3515,6 +3566,8 @@ def _update_kiosk_checkin_dates(request, participant, checkin_participants):
             or set(locked_family_members) != expected_family_member_ids
         ):
             raise PermissionDenied("Der Check-in-Eintrag ist nicht mehr verfügbar.")
+        if not feature_enabled(locked_camp, "attendance"):
+            raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
 
         partner_participants = {}
         for update in updates:
@@ -3979,6 +4032,8 @@ def _retract_meal_signup(
         [actor_family_member, submitted_family_member],
         camp=actor.camp,
     )
+    if not feature_enabled(locked_camp, "meals"):
+        return False
     if set(locked_participants) != expected_participant_ids or set(locked_family_members) != expected_family_member_ids:
         return False
     actor = locked_participants[actor.pk]
@@ -4495,6 +4550,33 @@ def kiosk_home(request, kiosk_mode="private"):
     quick_confirmation = None
     if request.method == "POST":
         action = request.POST.get("action")
+        feature_id = {
+            "meal": "meals",
+            "meal_retract": "meals",
+            "family_member_create": "family",
+            "family_member_pin_set": "family",
+            "family_member_deactivate": "family",
+            "checkin": "attendance",
+            "update_attendance_dates": "attendance",
+            "donate": "donations",
+        }.get(action)
+        if action == "quick":
+            price_rule = PriceRule.objects.filter(
+                pk=_positive_int_or_none(request.POST.get("quick-price_rule")), camp=participant.camp
+            ).first()
+            if price_rule is not None:
+                feature_id = "drinks" if price_rule.kind == PriceRule.Kind.DRINK else "meals"
+        elif action == "quick_cancel":
+            charge = Charge.objects.filter(
+                pk=_positive_int_or_none(request.POST.get("charge_id")),
+                participant__camp=participant.camp,
+                kind__in=[Charge.Kind.DRINK, Charge.Kind.FOOD],
+                deleted_at__isnull=True,
+            ).first()
+            if charge is not None:
+                feature_id = "drinks" if charge.kind == Charge.Kind.DRINK else "meals"
+        if feature_id and (denied := _feature_denied(participant.camp, feature_id)):
+            return denied
         if is_post_camp and action not in POST_CAMP_KIOSK_ACTIONS and not (action == "checkin" and checkin_available):
             messages.error(request, "Das Lager ist beendet. Änderungen sind nicht mehr möglich.")
             return redirect(_kiosk_route(kiosk_mode, "home"))
@@ -4668,6 +4750,8 @@ def kiosk_home(request, kiosk_mode="private"):
                                     camp=participant.camp,
                                 )
                             )
+                            if feature_id and (denied := _feature_denied(locked_camp, feature_id)):
+                                return denied
                             if (
                                 set(locked_participants) != expected_participant_ids
                                 or set(locked_family_members) != expected_family_member_ids
@@ -4858,6 +4942,8 @@ def kiosk_home(request, kiosk_mode="private"):
                         dependency_family_members,
                         camp=participant.camp,
                     )
+                    if feature_id and (denied := _feature_denied(locked_camp, feature_id)):
+                        return denied
                     if (
                         set(locked_participants) != expected_participant_ids
                         or set(locked_family_members) != expected_family_member_ids
@@ -4897,6 +4983,9 @@ def kiosk_home(request, kiosk_mode="private"):
                     ):
                         messages.error(request, "Diese Buchung kann nicht mehr storniert werden.")
                     else:
+                        locked_feature_id = "drinks" if charge.kind == Charge.Kind.DRINK else "meals"
+                        if denied := _feature_denied(locked_camp, locked_feature_id):
+                            return denied
                         booking_link = None
                         if charge.participant_id != locked_actor.pk:
                             booking_link = _lock_accepted_booking_links(
@@ -5030,6 +5119,8 @@ def kiosk_home(request, kiosk_mode="private"):
                                 camp=participant.camp,
                             )
                         )
+                        if denied := _feature_denied(_locked_camp, "meals"):
+                            return denied
                         locked_override_states, locked_sent_order_dates = preload_meal_booking_state_inputs(
                             _locked_camp,
                             meal_dates,
@@ -5165,8 +5256,14 @@ def kiosk_home(request, kiosk_mode="private"):
             family_member_form = KioskFamilyMemberForm(request.POST, prefix="family")
             if family_member_form.is_valid():
                 with transaction.atomic():
+                    locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+                    if not feature_enabled(locked_camp, "family"):
+                        return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                    locked_participant = Participant.objects.select_for_update().get(
+                        pk=participant.pk, camp=locked_camp
+                    )
                     family_member = family_member_form.save(commit=False)
-                    family_member.guardian = participant
+                    family_member.guardian = locked_participant
                     family_member.save()
                     if family_member.role == ParticipantFamilyMember.Role.COMPANION:
                         family_member.pin.set_pin(family_member_form.cleaned_data["pin"])
@@ -5192,7 +5289,27 @@ def kiosk_home(request, kiosk_mode="private"):
                 family_member_pin_form = KioskFamilyMemberPinForm(request.POST, prefix="family")
                 if family_member_pin_form.is_valid():
                     with transaction.atomic():
-                        locked_member = ParticipantFamilyMember.objects.select_for_update().get(pk=family_member.pk)
+                        locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(
+                            pk=participant.camp_id
+                        )
+                        if not feature_enabled(locked_camp, "family"):
+                            return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                        locked_participant = Participant.objects.select_for_update().get(
+                            pk=participant.pk, camp=locked_camp
+                        )
+                        locked_member = (
+                            ParticipantFamilyMember.objects.select_for_update()
+                            .filter(
+                                pk=family_member.pk,
+                                guardian=locked_participant,
+                                role=ParticipantFamilyMember.Role.COMPANION,
+                                is_active=True,
+                            )
+                            .first()
+                        )
+                        if locked_member is None:
+                            messages.error(request, "Begleitperson wurde nicht gefunden.")
+                            return redirect(_kiosk_route(kiosk_mode, "home"))
                         pin = ParticipantFamilyMemberPin.objects.select_for_update().get(family_member=locked_member)
                         established = has_usable_recovery_credential(
                             AccountRecoveryToken.Kind.FAMILY_MEMBER_PIN, locked_member
@@ -5211,10 +5328,23 @@ def kiosk_home(request, kiosk_mode="private"):
             if member_id is not None:
                 family_member = participant.family_members.filter(pk=member_id, is_active=True).first()
             if family_member is not None:
-                family_member.is_active = False
-                family_member.save(update_fields=["is_active", "updated_at"])
-                messages.success(request, "Familienmitglied wurde entfernt.")
-                return redirect(_kiosk_route(kiosk_mode, "home"))
+                with transaction.atomic():
+                    locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+                    if not feature_enabled(locked_camp, "family"):
+                        return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                    locked_participant = Participant.objects.select_for_update().get(
+                        pk=participant.pk, camp=locked_camp
+                    )
+                    locked_member = (
+                        ParticipantFamilyMember.objects.select_for_update()
+                        .filter(pk=family_member.pk, guardian=locked_participant, is_active=True)
+                        .first()
+                    )
+                    if locked_member is not None:
+                        locked_member.is_active = False
+                        locked_member.save(update_fields=["is_active", "updated_at"])
+                        messages.success(request, "Familienmitglied wurde entfernt.")
+                        return redirect(_kiosk_route(kiosk_mode, "home"))
             messages.error(request, "Familienmitglied wurde nicht gefunden.")
         elif request.POST.get("action") == "checkin":
             if _update_kiosk_checkin_dates(request, participant, checkin_participants):
@@ -5228,17 +5358,30 @@ def kiosk_home(request, kiosk_mode="private"):
                 if arrival and departure and departure < arrival:
                     messages.error(request, "Das Abreisedatum darf nicht vor dem Anreisedatum liegen.")
                     return redirect(_kiosk_route(kiosk_mode, "home"))
-                if arrival:
-                    participant.arrival_date = arrival
-                if departure:
-                    participant.departure_date = departure
-                if (
-                    participant.arrival_date
-                    and participant.departure_date
-                    and participant.departure_date >= participant.arrival_date
-                ):
-                    participant.booked_nights = (participant.departure_date - participant.arrival_date).days
-                participant.save(update_fields=["arrival_date", "departure_date", "booked_nights", "updated_at"])
+                with transaction.atomic():
+                    locked_camp, locked_participants, _locked_family_members = _lock_booking_authorization_dependencies(
+                        [participant], camp=participant.camp
+                    )
+                    locked_participant = locked_participants.get(participant.pk)
+                    if locked_participant is None:
+                        raise PermissionDenied("Der Check-in-Eintrag ist nicht mehr verfügbar.")
+                    if not feature_enabled(locked_camp, "attendance"):
+                        raise PermissionDenied("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                    if arrival:
+                        locked_participant.arrival_date = arrival
+                    if departure:
+                        locked_participant.departure_date = departure
+                    if (
+                        locked_participant.arrival_date
+                        and locked_participant.departure_date
+                        and locked_participant.departure_date >= locked_participant.arrival_date
+                    ):
+                        locked_participant.booked_nights = (
+                            locked_participant.departure_date - locked_participant.arrival_date
+                        ).days
+                    locked_participant.save(
+                        update_fields=["arrival_date", "departure_date", "booked_nights", "updated_at"]
+                    )
                 messages.success(request, "Anmeldezeitraum wurde aktualisiert.")
             except (ValueError, TypeError):
                 messages.error(request, "Ungültiges Datumsformat.")
@@ -5248,6 +5391,11 @@ def kiosk_home(request, kiosk_mode="private"):
                 amount = Decimal(request.POST.get("donation_amount", "0").replace(",", "."))
                 if amount > 0:
                     with transaction.atomic():
+                        locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(
+                            pk=participant.camp_id
+                        )
+                        if not feature_enabled(locked_camp, "donations"):
+                            return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
                         Charge.objects.create(
                             participant=participant,
                             kind=Charge.Kind.DONATION,
@@ -5389,6 +5537,7 @@ def kiosk_home(request, kiosk_mode="private"):
         "quick_form": quick_form,
         "quick_booking_token": _sign_kiosk_quick_booking_token(participant),
         "quick_confirmation": quick_confirmation,
+        "kiosk_features": feature_states(participant.camp),
         "meal_targets": meal_targets,
         "checkin_participants": checkin_participants,
         "checkin_available": checkin_available,
@@ -5398,7 +5547,7 @@ def kiosk_home(request, kiosk_mode="private"):
         ),
         "family_members": family_members,
         "pending_invites": pending_invites,
-        **_kiosk_context(kiosk_mode),
+        **_kiosk_context(kiosk_mode, camp=participant.camp),
         "kiosk_contacts": admin_interface_contacts(User),
         "next_order_date": next_order_date,
         "next_meal_order": next_meal_order,
@@ -5426,6 +5575,8 @@ def kiosk_shared_expense_request(request, kiosk_mode="private"):
     participant = _kiosk_participant(request)
     if not participant:
         return redirect(_kiosk_route(kiosk_mode, "login"))
+    if denied := _feature_denied(participant.camp, "expenses"):
+        return denied
     if operation_redirect := _kiosk_operation_redirect(request, participant, kiosk_mode):
         return operation_redirect
 
@@ -5433,8 +5584,11 @@ def kiosk_shared_expense_request(request, kiosk_mode="private"):
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
+                locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+                if denied := _feature_denied(locked_camp, "expenses"):
+                    return denied
                 expense = form.save(commit=False)
-                expense.camp = participant.camp
+                expense.camp = locked_camp
                 expense.participant = participant
                 expense.reimbursable = True
                 save_expense(expense)
@@ -5457,7 +5611,7 @@ def kiosk_shared_expense_request(request, kiosk_mode="private"):
             "title": "Gemeinschaftsausgabe beantragen",
             "camp": participant.camp,
             "cancel_url": reverse(_kiosk_route(kiosk_mode, "home")),
-            **_kiosk_context(kiosk_mode),
+            **_kiosk_context(kiosk_mode, camp=participant.camp),
         },
     )
 
@@ -5468,6 +5622,8 @@ def kiosk_shifts(request, kiosk_mode="private"):
     participant = _kiosk_participant(request)
     if not participant:
         return redirect(_kiosk_route(kiosk_mode, "login"))
+    if denied := _feature_denied(participant.camp, "shifts"):
+        return denied
     if operation_redirect := _kiosk_operation_redirect(request, participant, kiosk_mode):
         return operation_redirect
     session_family_member_id = request.session.get(KIOSK_FAMILY_MEMBER_SESSION_KEY)
@@ -5730,7 +5886,7 @@ def kiosk_shifts(request, kiosk_mode="private"):
             "shift_name_filter": shift_name_filter,
             "shift_name_choices": shift_name_choices,
             "today": today,
-            **_kiosk_context(kiosk_mode),
+            **_kiosk_context(kiosk_mode, camp=participant.camp),
         },
     )
 

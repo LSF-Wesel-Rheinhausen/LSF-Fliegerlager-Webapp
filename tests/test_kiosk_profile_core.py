@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -6,7 +7,7 @@ from django.test import RequestFactory
 from django.utils import timezone
 
 import billing.profile_forms as profile_forms
-from billing.models import KioskActionAuditLog, Participant, ParticipantFamilyMember
+from billing.models import CampFeatureOverride, KioskActionAuditLog, Participant, ParticipantFamilyMember
 from tests.factories import ParticipantFactory, ParticipantFamilyMemberFactory
 from tests.kiosk_helpers import authenticate_kiosk_session
 
@@ -143,6 +144,43 @@ def test_primary_profile_view_updates_only_the_authenticated_participant_and_aud
 
 
 @pytest.mark.django_db
+def test_primary_profile_rechecks_feature_after_camp_lock_before_edit_or_audit(monkeypatch):
+    from billing import profile_views
+    from billing.profile_views import kiosk_profile
+
+    participant = ParticipantFactory(first_name="Before")
+    request = _request(
+        "post",
+        f"/kiosk/profile/{participant.pk}/",
+        participant=participant,
+        data={"first_name": "After", "last_name": participant.last_name},
+    )
+    original_atomic = profile_views.transaction.atomic
+
+    def atomic_with_feature_disabled_at_boundary(*args, **kwargs):
+        @contextmanager
+        def transaction_with_override():
+            with original_atomic(*args, **kwargs):
+                CampFeatureOverride.objects.create(
+                    camp=participant.camp,
+                    feature_id="profile",
+                    enabled=False,
+                )
+                yield
+
+        return transaction_with_override()
+
+    monkeypatch.setattr(profile_views.transaction, "atomic", atomic_with_feature_disabled_at_boundary)
+
+    response = kiosk_profile(request, participant.pk)
+
+    participant.refresh_from_db()
+    assert response.status_code == 403
+    assert participant.first_name == "Before"
+    assert not KioskActionAuditLog.objects.filter(target_participant=participant).exists()
+
+
+@pytest.mark.django_db
 def test_companion_can_edit_only_its_own_active_family_profile():
     from billing.profile_views import kiosk_family_member_profile
 
@@ -196,3 +234,33 @@ def test_guardian_can_edit_only_its_own_family_member_and_stale_identity_is_reje
     assert stale_response.status_code == 302
     child.refresh_from_db()
     assert child.first_name == "Updated"
+
+
+@pytest.mark.django_db
+def test_family_profile_rechecks_features_after_camp_lock_before_edit_or_audit(monkeypatch):
+    from billing import profile_views
+    from billing.profile_views import kiosk_family_member_profile
+
+    guardian = ParticipantFactory()
+    child = ParticipantFamilyMemberFactory(guardian=guardian, first_name="Before")
+    request = _request(
+        "post",
+        f"/kiosk/family/{child.pk}/profile/",
+        participant=guardian,
+        data={"first_name": "After", "last_name": child.last_name},
+    )
+    calls = 0
+
+    def disable_after_lock(camp, feature_id):
+        nonlocal calls
+        calls += 1
+        return calls <= 2
+
+    monkeypatch.setattr(profile_views, "feature_enabled", disable_after_lock)
+
+    response = kiosk_family_member_profile(request, child.pk)
+
+    child.refresh_from_db()
+    assert response.status_code == 403
+    assert child.first_name == "Before"
+    assert not KioskActionAuditLog.objects.filter(target_family_member=child).exists()
