@@ -89,7 +89,6 @@ def kiosk_profile(request: HttpRequest, participant_id: int, kiosk_mode: str = "
     if identity is None:
         return redirect(_kiosk_route(kiosk_mode, "login"))
     actor, actor_family_member = identity
-    profile_editable = feature_enabled(actor.camp, "profile")
     if actor_family_member is not None or actor.pk != participant_id:
         return HttpResponseForbidden("Dieses Profil darf nicht bearbeitet werden.")
 

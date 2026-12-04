@@ -2690,8 +2690,20 @@ def kiosk_self_register(request, kiosk_mode="private"):
             return redirect(_kiosk_route(kiosk_mode, "login"))
 
         with transaction.atomic():
+            locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=camp.pk)
+            if not feature_enabled(locked_camp, "self_registration"):
+                return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+            if Participant.objects.filter(
+                camp=locked_camp, first_name__iexact=first_name, last_name__iexact=last_name
+            ).exists():
+                messages.error(
+                    request,
+                    f"Ein Teilnehmer mit dem Namen '{first_name} {last_name}' "
+                    "existiert bereits in diesem Fliegerlager.",
+                )
+                return redirect(_kiosk_route(kiosk_mode, "login"))
             participant = form.save(commit=False)
-            participant.camp = camp
+            participant.camp = locked_camp
             participant.status = Participant.Status.PENDING_APPROVAL
             participant.save()
             participant.pin.set_pin(form.cleaned_data["pin"])
@@ -5244,8 +5256,14 @@ def kiosk_home(request, kiosk_mode="private"):
             family_member_form = KioskFamilyMemberForm(request.POST, prefix="family")
             if family_member_form.is_valid():
                 with transaction.atomic():
+                    locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+                    if not feature_enabled(locked_camp, "family"):
+                        return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                    locked_participant = Participant.objects.select_for_update().get(
+                        pk=participant.pk, camp=locked_camp
+                    )
                     family_member = family_member_form.save(commit=False)
-                    family_member.guardian = participant
+                    family_member.guardian = locked_participant
                     family_member.save()
                     if family_member.role == ParticipantFamilyMember.Role.COMPANION:
                         family_member.pin.set_pin(family_member_form.cleaned_data["pin"])
@@ -5271,7 +5289,27 @@ def kiosk_home(request, kiosk_mode="private"):
                 family_member_pin_form = KioskFamilyMemberPinForm(request.POST, prefix="family")
                 if family_member_pin_form.is_valid():
                     with transaction.atomic():
-                        locked_member = ParticipantFamilyMember.objects.select_for_update().get(pk=family_member.pk)
+                        locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(
+                            pk=participant.camp_id
+                        )
+                        if not feature_enabled(locked_camp, "family"):
+                            return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                        locked_participant = Participant.objects.select_for_update().get(
+                            pk=participant.pk, camp=locked_camp
+                        )
+                        locked_member = (
+                            ParticipantFamilyMember.objects.select_for_update()
+                            .filter(
+                                pk=family_member.pk,
+                                guardian=locked_participant,
+                                role=ParticipantFamilyMember.Role.COMPANION,
+                                is_active=True,
+                            )
+                            .first()
+                        )
+                        if locked_member is None:
+                            messages.error(request, "Begleitperson wurde nicht gefunden.")
+                            return redirect(_kiosk_route(kiosk_mode, "home"))
                         pin = ParticipantFamilyMemberPin.objects.select_for_update().get(family_member=locked_member)
                         established = has_usable_recovery_credential(
                             AccountRecoveryToken.Kind.FAMILY_MEMBER_PIN, locked_member
@@ -5290,10 +5328,23 @@ def kiosk_home(request, kiosk_mode="private"):
             if member_id is not None:
                 family_member = participant.family_members.filter(pk=member_id, is_active=True).first()
             if family_member is not None:
-                family_member.is_active = False
-                family_member.save(update_fields=["is_active", "updated_at"])
-                messages.success(request, "Familienmitglied wurde entfernt.")
-                return redirect(_kiosk_route(kiosk_mode, "home"))
+                with transaction.atomic():
+                    locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(pk=participant.camp_id)
+                    if not feature_enabled(locked_camp, "family"):
+                        return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
+                    locked_participant = Participant.objects.select_for_update().get(
+                        pk=participant.pk, camp=locked_camp
+                    )
+                    locked_member = (
+                        ParticipantFamilyMember.objects.select_for_update()
+                        .filter(pk=family_member.pk, guardian=locked_participant, is_active=True)
+                        .first()
+                    )
+                    if locked_member is not None:
+                        locked_member.is_active = False
+                        locked_member.save(update_fields=["is_active", "updated_at"])
+                        messages.success(request, "Familienmitglied wurde entfernt.")
+                        return redirect(_kiosk_route(kiosk_mode, "home"))
             messages.error(request, "Familienmitglied wurde nicht gefunden.")
         elif request.POST.get("action") == "checkin":
             if _update_kiosk_checkin_dates(request, participant, checkin_participants):
@@ -5340,6 +5391,11 @@ def kiosk_home(request, kiosk_mode="private"):
                 amount = Decimal(request.POST.get("donation_amount", "0").replace(",", "."))
                 if amount > 0:
                     with transaction.atomic():
+                        locked_camp = Camp.objects.select_for_update(of=("self",), no_key=True).get(
+                            pk=participant.camp_id
+                        )
+                        if not feature_enabled(locked_camp, "donations"):
+                            return HttpResponseForbidden("Diese Funktion ist für dieses Lager nicht freigegeben.")
                         Charge.objects.create(
                             participant=participant,
                             kind=Charge.Kind.DONATION,

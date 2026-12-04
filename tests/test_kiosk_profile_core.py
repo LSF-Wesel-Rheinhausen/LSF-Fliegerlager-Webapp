@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -6,7 +7,7 @@ from django.test import RequestFactory
 from django.utils import timezone
 
 import billing.profile_forms as profile_forms
-from billing.models import KioskActionAuditLog, Participant, ParticipantFamilyMember
+from billing.models import CampFeatureOverride, KioskActionAuditLog, Participant, ParticipantFamilyMember
 from tests.factories import ParticipantFactory, ParticipantFamilyMemberFactory
 from tests.kiosk_helpers import authenticate_kiosk_session
 
@@ -154,14 +155,22 @@ def test_primary_profile_rechecks_feature_after_camp_lock_before_edit_or_audit(m
         participant=participant,
         data={"first_name": "After", "last_name": participant.last_name},
     )
-    calls = 0
+    original_atomic = profile_views.transaction.atomic
 
-    def disable_after_lock(camp, feature_id):
-        nonlocal calls
-        calls += 1
-        return calls == 1
+    def atomic_with_feature_disabled_at_boundary(*args, **kwargs):
+        @contextmanager
+        def transaction_with_override():
+            with original_atomic(*args, **kwargs):
+                CampFeatureOverride.objects.create(
+                    camp=participant.camp,
+                    feature_id="profile",
+                    enabled=False,
+                )
+                yield
 
-    monkeypatch.setattr(profile_views, "feature_enabled", disable_after_lock)
+        return transaction_with_override()
+
+    monkeypatch.setattr(profile_views.transaction, "atomic", atomic_with_feature_disabled_at_boundary)
 
     response = kiosk_profile(request, participant.pk)
 

@@ -15,12 +15,15 @@ from django.utils import timezone
 from billing import views as billing_views
 from billing.feature_controls import FEATURE_LABELS, feature_enabled
 from billing.forms import CampForm
+from billing.kiosk_access import KIOSK_MODE_SESSION_KEY
 from billing.models import (
     CampFeatureOverride,
     Charge,
+    KioskActionAuditLog,
     Participant,
     ParticipantBookingLink,
     ParticipantFamilyMember,
+    ParticipantFamilyMemberPin,
     PriceRule,
     PushMessage,
     PushSubscription,
@@ -240,6 +243,150 @@ def test_disabled_self_registration_rejects_direct_post(kiosk_client, route_name
 
     assert response.status_code == 403
     assert not Participant.objects.filter(camp=camp, status=Participant.Status.PENDING_APPROVAL).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("kiosk_mode", "route_name"),
+    [("private", "kiosk-home"), ("central", "central-kiosk-home")],
+)
+@pytest.mark.parametrize(
+    "action",
+    ["donate", "family_member_create", "family_member_pin_set", "family_member_deactivate"],
+)
+def test_kiosk_feature_override_changed_after_precheck_denies_mutation(
+    kiosk_client, monkeypatch, action, kiosk_mode, route_name
+):
+    camp = CampFactory()
+    participant = ParticipantFactory(camp=camp)
+    member = ParticipantFamilyMember.objects.create(
+        guardian=participant,
+        first_name="Begleit",
+        last_name="Person",
+        role=ParticipantFamilyMember.Role.COMPANION,
+    )
+    member_pin = ParticipantFamilyMemberPin.objects.get(family_member=member)
+    member_pin.set_pin("2468")
+    member_pin.save()
+    _authenticate(kiosk_client, participant)
+    session = kiosk_client.session
+    session[KIOSK_MODE_SESSION_KEY] = kiosk_mode
+    session.save()
+    initial_pin_hash = member_pin.pin_hash
+    initial_audit_count = KioskActionAuditLog.objects.count()
+    original_feature_denied = billing_views._feature_denied
+    changed = False
+    feature_id = "donations" if action == "donate" else "family"
+
+    def disable_feature_after_request_check(checked_camp, checked_feature):
+        nonlocal changed
+        response = original_feature_denied(checked_camp, checked_feature)
+        if checked_feature == feature_id and not changed:
+            CampFeatureOverride.objects.update_or_create(camp=camp, feature_id=feature_id, defaults={"enabled": False})
+            changed = True
+        return response
+
+    monkeypatch.setattr(billing_views, "_feature_denied", disable_feature_after_request_check)
+    payloads = {
+        "donate": {"action": "donate", "donation_amount": "20"},
+        "family_member_create": {
+            "action": "family_member_create",
+            "family-first_name": "Neu",
+            "family-last_name": "Mitglied",
+            "family-role": ParticipantFamilyMember.Role.CHILD,
+        },
+        "family_member_pin_set": {
+            "action": "family_member_pin_set",
+            "family_member_id": member.pk,
+            "family-pin": "8642",
+            "family-pin_repeat": "8642",
+        },
+        "family_member_deactivate": {"action": "family_member_deactivate", "family_member_id": member.pk},
+    }
+
+    response = kiosk_client.post(reverse(route_name), payloads[action])
+
+    assert changed
+    assert response.status_code == 403
+    assert not Charge.objects.filter(participant=participant, kind=Charge.Kind.DONATION).exists()
+    assert not ParticipantFamilyMember.objects.filter(guardian=participant, first_name="Neu").exists()
+    member.refresh_from_db()
+    member_pin.refresh_from_db()
+    assert member.is_active
+    assert member_pin.pin_hash == initial_pin_hash
+    assert KioskActionAuditLog.objects.count() == initial_audit_count
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("kiosk_mode", "route_name"),
+    [("private", "kiosk-home"), ("central", "central-kiosk-home")],
+)
+def test_own_pin_change_remains_available_when_family_feature_disabled(kiosk_client, kiosk_mode, route_name):
+    camp = CampFactory()
+    participant = ParticipantFactory(camp=camp)
+    participant.pin.set_pin("2468")
+    participant.pin.save()
+    _authenticate(kiosk_client, participant)
+    session = kiosk_client.session
+    session[KIOSK_MODE_SESSION_KEY] = kiosk_mode
+    session.save()
+    CampFeatureOverride.objects.create(camp=camp, feature_id="family", enabled=False)
+
+    response = kiosk_client.post(
+        reverse(route_name),
+        {"action": "pin_change", "pin-current_pin": "2468", "pin-pin": "8642", "pin-pin_repeat": "8642"},
+    )
+
+    assert response.status_code == 302
+    participant.refresh_from_db()
+    assert participant.pin.check_pin("8642")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("kiosk_mode", "route_name"),
+    [("private", "kiosk-self-register"), ("central", "central-kiosk-self-register")],
+)
+def test_self_registration_override_changed_after_precheck_prevents_participant_pin_and_notification(
+    kiosk_client, monkeypatch, kiosk_mode, route_name
+):
+    camp = CampFactory(is_active=True)
+    session = kiosk_client.session
+    session[KIOSK_MODE_SESSION_KEY] = kiosk_mode
+    session.save()
+    original_feature_denied = billing_views._feature_denied
+    changed = False
+
+    def disable_registration_after_request_check(checked_camp, feature_id):
+        nonlocal changed
+        response = original_feature_denied(checked_camp, feature_id)
+        if feature_id == "self_registration" and not changed:
+            CampFeatureOverride.objects.update_or_create(
+                camp=camp, feature_id="self_registration", defaults={"enabled": False}
+            )
+            changed = True
+        return response
+
+    monkeypatch.setattr(billing_views, "_feature_denied", disable_registration_after_request_check)
+    with patch("billing.views._notify_participant_registration_submitted_by_id") as notify:
+        response = kiosk_client.post(
+            reverse(route_name),
+            {
+                "first_name": "Lukas",
+                "last_name": "Neumann",
+                "email": "lukas@example.com",
+                "phone": "0170123456",
+                "pin": "2468",
+                "pin_repeat": "2468",
+            },
+        )
+
+    assert changed
+    assert response.status_code == 403
+    assert not Participant.objects.filter(camp=camp, first_name="Lukas", last_name="Neumann").exists()
+    assert not PushMessage.objects.filter(camp=camp, category="enrollments_admin").exists()
+    notify.assert_not_called()
 
 
 @pytest.mark.django_db

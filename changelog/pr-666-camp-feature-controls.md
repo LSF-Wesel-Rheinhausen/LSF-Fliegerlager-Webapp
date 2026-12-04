@@ -35,6 +35,13 @@ Ergänzt pro Lager steuerbare Teilnehmerfunktionen mit sicherem Katalog, lesbare
 - Verwendet im Rechtstext-Browserfall die eindeutige ID des Camp-Enddatums statt des doppeldeutigen Labels „Ende“.
 - Geprüft: 6 gezielte Python-Fälle für Einladung, Annahme, Ablehnung und Widerruf sowie 6 Rechtstext-Browserfälle in Chromium, Firefox und WebKit ohne Wiederholungen bestanden. Ruff, Formatierung, JavaScript-Syntax, Django und mypy grün. Vollständige Abnahme des neuen Heads durch CI/CD.
 
+## Transaktions-Gates für Spenden, Familienverwaltung und Registrierung
+
+- Prüft Spenden, Anlegen, PIN-Setzen und Deaktivieren von Familienmitgliedern sowie Selbstregistrierungen nach dem Camp-first-Lock erneut, bevor Gebühren, PINs, Teilnehmer oder Benachrichtigungen geschrieben werden.
+- Fügt deterministische Regressionen mit tatsächlich geänderten Datenbank-Overrides nach der Anfrageprüfung hinzu; unabhängig davon bleibt die eigene PIN-Änderung verfügbar.
+- Entfernt eine überschreibende, ungenutzte Profil-Funktionsprüfung.
+- Prüfung dieses Korrekturlaufs: ausstehend; der fokussierte pytest-Lauf wird nach Review separat gestartet.
+
 ## Dienstplan-Freigaben unter Lagersperre
 
 - Prüft die Dienstplan-Freigabe in der gemeinsamen Mutationssperre erneut, bevor Einzel-/Sammelanmeldung, Rücknahme, Tauschangebot oder Angebotswiderruf Zuordnungen verändern.
