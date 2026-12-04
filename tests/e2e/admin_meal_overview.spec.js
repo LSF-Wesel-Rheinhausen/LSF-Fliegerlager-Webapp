@@ -69,15 +69,14 @@ async function setupFirstAdmin(page) {
   await page.getByRole("button", { name: "Admin anlegen" }).click();
 }
 
-async function createMealScenario(page) {
+async function createMealScenario(page, campName = `Detail-Lager ${Date.now()}`) {
   const startDate = new Date();
   const endDate = addDays(startDate, 2);
-  const campName = `Detail-Lager ${Date.now()}`;
   await page.getByRole("link", { name: "Lager anlegen" }).click();
   await page.getByLabel("Name").fill(campName);
   await page.getByLabel("Jahr").fill(dateInputValue(startDate).slice(0, 4));
   await page.getByLabel("Beginn").fill(dateInputValue(startDate));
-  await page.getByLabel("Ende").fill(dateInputValue(endDate));
+  await page.getByLabel(/^Ende:?$/).fill(dateInputValue(endDate));
   await page.getByRole("button", { name: "Speichern" }).click();
   await configureCampKioskAccess(page);
   await page.getByRole("link", { name: "Preise verwalten" }).first().click();
@@ -96,7 +95,7 @@ test("Admin meal overview keeps dinner and breakfast details separate and keyboa
   await page.getByLabel("Name").fill("Detail-Lager");
   await page.getByLabel("Jahr").fill("2026");
   await page.getByLabel("Beginn").fill("2026-07-01");
-  await page.getByLabel("Ende").fill("2026-07-02");
+  await page.getByLabel(/^Ende:?$/).fill("2026-07-02");
   await page.getByRole("button", { name: "Speichern" }).click();
   await page.getByRole("link", { name: "Essensübersicht" }).first().click();
 
@@ -143,7 +142,7 @@ test("Admin meal overview locks a dynamic dinner day without breakfast controls"
   await page.getByLabel("Name").fill(campName);
   await page.getByLabel("Jahr").fill(dateInputValue(startDate).slice(0, 4));
   await page.getByLabel("Beginn").fill(dateInputValue(startDate));
-  await page.getByLabel("Ende").fill(dateInputValue(endDate));
+  await page.getByLabel(/^Ende:?$/).fill(dateInputValue(endDate));
   await page.getByRole("button", { name: "Speichern" }).click();
   await page.getByRole("link", { name: "Essensübersicht" }).first().click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -191,7 +190,8 @@ test.describe("Admin meal overview with populated mobile details", () => {
     trackPageIssues(page);
 
     await setupFirstAdmin(page);
-    await createMealScenario(page);
+    const campName = `E2E Meal Overview Long Names ${Date.now()}`;
+    await createMealScenario(page, campName);
     campPath = new URL(page.url()).pathname;
     const campId = campPath.match(/\/camps\/(\d+)\//)[1];
 

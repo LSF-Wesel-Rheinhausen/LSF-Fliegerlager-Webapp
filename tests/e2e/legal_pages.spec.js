@@ -33,7 +33,7 @@ async function createCampAndParticipant(page) {
   await page.getByLabel("Name").fill(`Rechtliches ${Date.now()}`);
   await page.getByLabel("Jahr").fill(String(start.getFullYear()));
   await page.getByLabel("Beginn").fill(dateValue(start));
-  await page.getByLabel("Ende").fill(dateValue(end));
+  await page.locator("#id_ends_on").fill(dateValue(end));
   await page.getByRole("button", { name: "Speichern" }).click();
   await configureCampKioskAccess(page);
 

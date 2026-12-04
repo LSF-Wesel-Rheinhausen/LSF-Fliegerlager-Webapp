@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from billing.models import Charge, Expense, ParticipantFamilyMember, Settlement, SettlementRun
+from billing.models import CampFeatureOverride, Charge, Expense, ParticipantFamilyMember, Settlement, SettlementRun
 from billing.views import KIOSK_MODE_SESSION_KEY
 from tests.factories import CampFactory, ExpenseFactory, ParticipantFactory, PriceRuleFactory, SuperUserFactory
 from tests.kiosk_helpers import authenticate_kiosk_session
@@ -62,6 +62,31 @@ def test_kiosk_pre_camp_renders_countdown_and_rejects_date_updates(kiosk_client)
     participant.refresh_from_db()
     assert participant.arrival_date == camp.starts_on
     assert participant.departure_date == camp.ends_on
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kiosk_mode,route_name", [("private", "kiosk-home"), ("central", "central-kiosk-home")])
+def test_kiosk_pre_camp_checkin_remains_visible_when_meals_are_disabled(kiosk_client, kiosk_mode, route_name):
+    today = timezone.localdate()
+    camp = CampFactory(
+        is_active=True,
+        starts_on=today + timedelta(days=2),
+        ends_on=today + timedelta(days=9),
+    )
+    participant = ParticipantFactory(camp=camp)
+    session = kiosk_client.session
+    authenticate_kiosk_session(session, participant)
+    session[KIOSK_MODE_SESSION_KEY] = kiosk_mode
+    session.save()
+    CampFeatureOverride.objects.create(camp=camp, feature_id="meals", enabled=False)
+
+    response = kiosk_client.get(reverse(route_name))
+    content = response.content.decode("utf-8")
+
+    assert response.status_code == 200
+    assert 'data-kiosk-card="check-in"' in content
+    assert 'id="checkin-dialog"' in content
+    assert 'data-kiosk-card="food"' not in content
 
 
 @pytest.mark.django_db
@@ -210,6 +235,16 @@ def test_kiosk_post_camp_keeps_checkin_available_during_attendance_buffer(kiosk_
     authenticate_kiosk_session(session, participant)
     session[KIOSK_MODE_SESSION_KEY] = kiosk_mode
     session.save()
+
+    CampFeatureOverride.objects.create(camp=camp, feature_id="meals", enabled=False)
+    page_response = kiosk_client.get(reverse(route_name))
+    page_content = page_response.content.decode("utf-8")
+
+    assert page_response.status_code == 200
+    assert 'data-kiosk-card="check-in"' in page_content
+    assert 'id="checkin-dialog"' in page_content
+    assert 'data-kiosk-card="food"' not in page_content
+    assert "Verpflegung buchen" not in page_content
 
     response = kiosk_client.post(reverse(route_name), {"action": "checkin"}, follow=True)
 
