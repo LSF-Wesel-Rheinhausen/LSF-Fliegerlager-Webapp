@@ -10,26 +10,27 @@ from types import SimpleNamespace
 import pytest
 from gunicorn.config import Config
 from gunicorn.http.body import ChunkedReader
-from gunicorn.http.errors import LimitRequestLine
+from gunicorn.http.errors import InvalidChunkSize
 
 from config import gunicorn_config, gunicorn_parser_guard
 
 
-def test_guard_targets_gunicorn_26_2_0() -> None:
-    assert gunicorn_parser_guard.SUPPORTED_GUNICORN_VERSION == "26.2.0"
+def test_guard_targets_gunicorn_27_0_1() -> None:
+    assert gunicorn_parser_guard.SUPPORTED_GUNICORN_VERSION == "27.0.1"
 
 
 class FragmentedUnreader:
     def __init__(self, fragments: list[bytes]) -> None:
         self.fragments = iter(fragments)
         self.read_count = 0
+        self.unread_data = b""
 
     def read(self) -> bytes:
         self.read_count += 1
         return next(self.fragments, b"")
 
     def unread(self, data: bytes) -> None:
-        raise AssertionError(f"unexpected unread: {data!r}")
+        self.unread_data = data
 
 
 def parse_chunk_size(fragments: list[bytes], data: bytes | None = None) -> tuple[int, bytes | None, int]:
@@ -45,18 +46,17 @@ def install_guard() -> None:
 
 
 def test_chunk_metadata_line_without_crlf_at_8192_bytes_is_rejected() -> None:
-    with pytest.raises(LimitRequestLine) as raised:
+    with pytest.raises(InvalidChunkSize) as raised:
         parse_chunk_size([b"a" * 8192])
 
     assert raised.value.code == 400
-    assert raised.value.max_size == gunicorn_parser_guard.MAX_CHUNK_METADATA_SIZE
 
 
 def test_chunk_metadata_line_without_crlf_at_8193_bytes_is_rejected() -> None:
     unreader = FragmentedUnreader([b"a" * 8192, b"a"])
     reader = object.__new__(ChunkedReader)
 
-    with pytest.raises(LimitRequestLine) as raised:
+    with pytest.raises(InvalidChunkSize) as raised:
         reader.parse_chunk_size(unreader)
 
     assert raised.value.code == 400
@@ -67,7 +67,7 @@ def test_large_fragmented_metadata_is_rejected_before_full_line_is_buffered() ->
     unreader = FragmentedUnreader([b"a" * 8192] * 32)
     reader = object.__new__(ChunkedReader)
 
-    with pytest.raises(LimitRequestLine):
+    with pytest.raises(InvalidChunkSize):
         reader.parse_chunk_size(unreader)
 
     assert unreader.read_count == 2
@@ -81,11 +81,42 @@ def test_crlf_at_8192_bytes_is_valid() -> None:
     assert read_count == 1
 
 
+def test_crlf_split_after_8192_byte_line_is_valid() -> None:
+    size, rest, read_count = parse_chunk_size([b"1;" + b"x" * 8190, b"\r", b"\nBODY"])
+
+    assert size == 1
+    assert rest == b"BODY"
+    assert read_count == 3
+
+
 def test_chunk_metadata_and_body_in_one_read_preserve_body() -> None:
     size, rest, _ = parse_chunk_size([b"4\r\ndata\r\n"])
 
     assert size == 4
     assert rest == b"data\r\n"
+
+
+def test_native_parser_accepts_chunk_extension() -> None:
+    size, rest, _ = parse_chunk_size([b"4;foo=bar\r\ndata\r\n"])
+
+    assert size == 4
+    assert rest == b"data\r\n"
+
+
+def test_native_parser_accepts_fragmented_trailer_terminator() -> None:
+    unreader = FragmentedUnreader([b"0\r\nX-Name: value\r\n", b"\r", b"\nBODY"])
+    reader = object.__new__(ChunkedReader)
+    reader.limit_chunk_size_line = 8192
+    reader.limit_trailer_section = 8192
+    reader.req = SimpleNamespace(parse_headers=lambda headers, from_trailer: headers)
+
+    size, rest = reader.parse_chunk_size(unreader)
+
+    assert size == 0
+    assert rest is None
+    assert unreader.read_count == 3
+    assert unreader.unread_data == b"BODY"
+    assert reader.req.trailers == b"X-Name: value"
 
 
 def test_chunk_metadata_crlf_split_across_reads_is_valid() -> None:
@@ -97,9 +128,9 @@ def test_chunk_metadata_crlf_split_across_reads_is_valid() -> None:
 
 
 def test_install_fails_closed_for_unsupported_gunicorn_version(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gunicorn_parser_guard.gunicorn, "__version__", "26.0.1")
+    monkeypatch.setattr(gunicorn_parser_guard.gunicorn, "__version__", "26.2.0")
 
-    with pytest.raises(RuntimeError, match="26.2.0"):
+    with pytest.raises(RuntimeError, match="27.0.1"):
         gunicorn_parser_guard.install()
 
 

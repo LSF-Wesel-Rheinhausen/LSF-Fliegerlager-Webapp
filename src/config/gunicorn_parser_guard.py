@@ -4,82 +4,76 @@ from __future__ import annotations
 
 import gunicorn
 from gunicorn.http.body import ChunkedReader
-from gunicorn.http.errors import (
-    InvalidChunkExtension,
-    InvalidChunkSize,
-    LimitRequestLine,
-    NoMoreData,
-)
+from gunicorn.http.errors import InvalidChunkSize
 
-SUPPORTED_GUNICORN_VERSION = "26.2.0"
+SUPPORTED_GUNICORN_VERSION = "27.0.1"
 MAX_CHUNK_METADATA_SIZE = 8192
 
 
-class ChunkMetadataTooLarge(LimitRequestLine):
-    """HTTP 400 parser error for a chunk metadata line exceeding the limit."""
+_gunicorn_parse_chunk_size = ChunkedReader.parse_chunk_size
 
-    code = 400
+
+class _ChunkLinePrefetcher:
+    """Read one bounded chunk-size line before delegating parsing to Gunicorn."""
+
+    def __init__(self, unreader: object, limit: int, data: bytes | None) -> None:
+        self._unreader = unreader
+        self._limit = limit
+        self.initial_data = self._read_line(data or b"")
+
+    def _raise_line_too_large(self) -> None:
+        raise InvalidChunkSize(f"chunk size line exceeds {self._limit} bytes".encode())
+
+    def _read_line(self, data: bytes) -> bytes:
+        """Return the complete line and any read-ahead for Gunicorn to parse."""
+        line_end = data.find(b"\r\n")
+        if line_end >= 0:
+            if line_end > self._limit:
+                self._raise_line_too_large()
+            return data
+
+        metadata = bytearray(data)
+        pending_cr = metadata.endswith(b"\r")
+        metadata_size = len(metadata) - int(pending_cr)
+        if metadata_size > self._limit:
+            self._raise_line_too_large()
+
+        while True:
+            incoming = self._unreader.read()  # type: ignore[attr-defined]
+            if not incoming:
+                if len(metadata) >= self._limit:
+                    self._raise_line_too_large()
+                return bytes(metadata)
+
+            if pending_cr and incoming.startswith(b"\n"):
+                line_size = len(metadata) - 1
+                if line_size > self._limit:
+                    self._raise_line_too_large()
+                return bytes(metadata) + incoming
+
+            line_end = incoming.find(b"\r\n")
+            if line_end >= 0:
+                line_size = len(metadata) + line_end
+                if line_size > self._limit:
+                    self._raise_line_too_large()
+                return bytes(metadata) + incoming
+
+            metadata_size = len(metadata) + len(incoming)
+            pending_cr = incoming.endswith(b"\r")
+            if metadata_size - int(pending_cr) > self._limit:
+                self._raise_line_too_large()
+            metadata.extend(incoming)
 
 
 def _parse_chunk_size(self: ChunkedReader, unreader: object, data: bytes | None = None) -> tuple[int, bytes | None]:
-    buffer = bytearray(data or b"")
-
-    while True:
-        line_end = buffer.find(b"\r\n")
-        if line_end >= 0:
-            break
-
-        incoming = unreader.read()  # type: ignore[attr-defined]
-        if not incoming:
-            if len(buffer) >= MAX_CHUNK_METADATA_SIZE:
-                raise ChunkMetadataTooLarge(len(buffer), MAX_CHUNK_METADATA_SIZE)
-            raise NoMoreData(bytes(buffer))
-
-        if buffer.endswith(b"\r") and incoming.startswith(b"\n"):
-            line = bytes(buffer[:-1])
-            rest_chunk = incoming[1:]
-            break
-
-        incoming_line_end = incoming.find(b"\r\n")
-        if incoming_line_end >= 0:
-            line_end = len(buffer) + incoming_line_end
-            if line_end > MAX_CHUNK_METADATA_SIZE:
-                raise ChunkMetadataTooLarge(line_end, MAX_CHUNK_METADATA_SIZE)
-            line = bytes(buffer) + incoming[:incoming_line_end]
-            rest_chunk = incoming[incoming_line_end + 2 :]
-            break
-
-        if len(buffer) + len(incoming) > MAX_CHUNK_METADATA_SIZE:
-            raise ChunkMetadataTooLarge(len(buffer) + len(incoming), MAX_CHUNK_METADATA_SIZE)
-        buffer.extend(incoming)
-
-    if line_end >= 0 and "line" not in locals():
-        line = bytes(buffer[:line_end])
-        rest_chunk = bytes(buffer[line_end + 2 :])
-
-    chunk_size, *chunk_ext = line.split(b";", 1)
-    if chunk_ext:
-        if b"\r" in chunk_ext[0]:
-            raise InvalidChunkExtension("bare CR not allowed")
-        chunk_size = chunk_size.rstrip(b" \t")
-    if any(char not in b"0123456789abcdefABCDEF" for char in chunk_size):
-        raise InvalidChunkSize(chunk_size)
-    if not chunk_size:
-        raise InvalidChunkSize(chunk_size)
-
-    parsed_size = int(chunk_size, 16)
-    if parsed_size == 0:
-        try:
-            self.parse_trailers(unreader, rest_chunk)
-        except NoMoreData:
-            # Gunicorn accepts EOF after the terminal zero-size chunk.
-            pass
-        return 0, None
-    return parsed_size, rest_chunk
+    limit = min(getattr(self, "limit_chunk_size_line", MAX_CHUNK_METADATA_SIZE), MAX_CHUNK_METADATA_SIZE)
+    self.limit_chunk_size_line = limit
+    prefetcher = _ChunkLinePrefetcher(unreader, limit, data)
+    return _gunicorn_parse_chunk_size(self, unreader, data=prefetcher.initial_data)
 
 
 def install() -> None:
-    """Install the guard for the exact supported Gunicorn release.
+    """Install the bounded wrapper around the supported Gunicorn parser.
 
     Raises:
         RuntimeError: if the installed Gunicorn version is unsupported.
